@@ -67,7 +67,7 @@ def fetch_designer_contacts(current_user: dict) -> list:
     base = supabase.table("v_designer_contacts").select("*").order("created_at", desc=True)
     if current_user["role"] == "admin":
         return base.limit(30).execute().data
-    return base.eq("assigned_designer_id", current_user["id"]).limit(10).execute().data
+    return base.eq("assigned_designer_id", current_user["id"]).limit(30).execute().data
 
 
 # ==========================================
