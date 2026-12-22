@@ -16,9 +16,8 @@ try:
     SUPABASE_URL = st.secrets["SUPABASE_URL"]
     SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
 except Exception:
-    SUPABASE_URL = "https://aeqteslaqeswiahwqgpi.supabase.co"
-    SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFlcXRlc2xhcWVzd2lhaHdxZ3BpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1MjY1MjQsImV4cCI6MjEwODEwMjUyNH0.Fla34T4FcVXgf_n5ygUICGmXciiWxhnfWuRxLHsY8WU"
-
+    SUPABASE_URL = "https://ircwnrndujzokezhkiyh.supabase.co"
+    SUPABASE_KEY = "sb_publishable_hPrkBJqWGR-3xiU3LhbZrQ_tQLUCp1u"
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
