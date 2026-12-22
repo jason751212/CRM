@@ -1,6 +1,6 @@
 import asyncio
 import random
-
+import uuid
 import pandas as pd
 import streamlit as st
 from supabase import Client, create_client
