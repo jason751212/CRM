@@ -500,7 +500,7 @@ except Exception as e:
 
 current_user = render_sidebar(user_options)
 
-st.header("🛠️ 企業營運與客服中樞")
+st.header("🛠️ 營運與客服中樞")
 
 if st.session_state.mock_tenant == "他牌系統家具":
     st.warning(
@@ -529,9 +529,9 @@ else:
         render_tab_assign(current_user, user_options)
     with tabs[1]:
         render_tab_autoroute(contact_map)
-    with tabs[2]:
-        render_tab_ragic(contact_map)
     with tabs[3]:
+        render_tab_ragic(contact_map)
+    with tabs[2]:
         render_tab_workspace(current_user)
     if is_admin:
         with tabs[4]:
