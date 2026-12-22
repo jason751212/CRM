@@ -489,7 +489,7 @@ def render_admin_dashboard():
 if "mock_tenant" not in st.session_state:
     st.session_state.mock_tenant = "愛沐家居"
 
-st.title("👑 Amour CRM 企業管理系統")
+st.title("👑 Amour CRM")
 
 try:
     users_data = supabase.table("users").select("*").execute().data
@@ -511,26 +511,28 @@ if st.session_state.mock_tenant == "他牌系統家具":
 else:
     contact_map = fetch_contact_map()
 
-    tab1, tab2, tab3, tab_c = st.tabs([
-        "📥 核心驗證 A：新客首期 Webhook 派工",
-        "💬 核心驗證 B：熟客追加新對話 (自動分流測試)",
-        "🔌 Ragic 外部 CRM 唯讀連接器",
+    # D 區僅限主管（admin）可見，其他身分不會出現此分頁
+    is_admin = bool(current_user and current_user["role"] == "admin")
+
+    tab_labels = [
+        "📥 A 區：新客首期 Webhook 派工",
+        "💬 B 區：熟客追加新對話 (自動分流測試)",
         "📱 C 區：LINE 企業客服工作台",
-    ])
+        "🔌 Ragic 外部 CRM 唯讀連接器",
+    ]
+    if is_admin:
+        tab_labels.append("📊 D 區：廣告歸因與設計師 KPI 儀表板")
 
-    with tab1:
+    tabs = st.tabs(tab_labels)
+
+    with tabs[0]:
         render_tab_assign(current_user, user_options)
-    with tab2:
+    with tabs[1]:
         render_tab_autoroute(contact_map)
-    with tab3:
+    with tabs[2]:
         render_tab_ragic(contact_map)
-    with tab_c:
+    with tabs[3]:
         render_tab_workspace(current_user)
-
-if (
-    current_user
-    and current_user["role"] == "admin"
-    and st.session_state.mock_tenant == "愛沐家居"
-):
-    st.markdown("---")
-    render_admin_dashboard()
+    if is_admin:
+        with tabs[4]:
+            render_admin_dashboard()
