@@ -118,9 +118,21 @@ if "intake_version" not in st.session_state:
     st.session_state.intake_version = 0  # 用來重置總表的選取狀態
 
 
+def new_id(prefix: str) -> str:
+    """產生不會重複的訊息／客戶 ID，避免隨機數撞號"""
+    return f"{prefix}_{uuid.uuid4().hex}"
+
+
+def fmt_time(ts) -> str:
+    return (ts or "")[:16].replace("T", " ")
+
+
 def fetch_unassigned_intakes() -> list:
-    """撈取尚未指派（公海）的新客，並附上首次諮詢內容與訊息數"""
-    contacts = (
+    """
+    撈取公海（尚未指派）的進件事件。
+    事件 ID = line_user_id：同一位客戶不論傳了幾則訊息，都只會是「一筆」進件。
+    """
+    contacts_raw = (
         supabase.table("contacts")
         .select("*")
         .is_("assigned_designer_id", "null")
@@ -128,6 +140,15 @@ def fetch_unassigned_intakes() -> list:
         .execute()
         .data
     )
+
+    # 以 line_user_id 去重，確保同一事件只出現一次
+    contacts, seen = [], set()
+    for c in contacts_raw:
+        if c["line_user_id"] in seen:
+            continue
+        seen.add(c["line_user_id"])
+        contacts.append(c)
+
     if not contacts:
         return []
 
@@ -149,57 +170,95 @@ def fetch_unassigned_intakes() -> list:
         history = history_map.get(c["line_user_id"], [])
         clients = [m for m in history if m.get("sender_type") == "client"]
         c["history"] = history
-        c["msg_count"] = len(history)
+        c["msg_count"] = len(clients)  # 客戶訊息則數
         c["first_message"] = clients[0]["message_text"] if clients else ""
+        c["last_time"] = history[-1]["created_at"] if history else c.get("created_at")
     return contacts
 
 
-def render_intake_simulator():
-    """模擬新客進件（只建立公海客戶，不指定設計師）"""
-    with st.expander("🧪 模擬新客進件（測試用）", expanded=False):
-        col1, col2 = st.columns(2)
-        with col1:
-            mock_name = st.text_input("輸入模擬屋主姓名", value="竹北小明", key="sim_name")
-        with col2:
-            mock_ad = st.selectbox("選擇模擬點擊的 QR Code / 廣告來源", AD_SOURCES, key="sim_ad")
-        mock_msg = st.text_area(
-            "模擬屋主在 LINE 傳送的【第一條】諮詢內容：",
-            value="你好，我想諮詢新成屋室內設計，預算大約30萬！",
-            key="sim_msg",
+def render_intake_simulator(intakes: list):
+    """模擬客戶傳訊：全新客戶（新事件）或既有公海客戶（同一事件追加）"""
+    with st.expander("🧪 模擬客戶傳訊（測試用）", expanded=False):
+        mode = st.radio(
+            "傳訊方式",
+            ["全新客戶（新事件）", "既有公海客戶（同一事件追加訊息）"],
+            horizontal=True,
+            key="sim_mode",
         )
 
-        if st.button("📥 模擬進件（進入公海）", type="primary", key="sim_submit"):
-            fake_line_id = f"LINE_USER_{random.randint(1000, 9999)}"
-            mock_event_id = f"msg_first_{random.randint(1000, 9999)}"
-            try:
-                supabase.table("contacts").insert({
-                    "line_user_id": fake_line_id,
-                    "name": mock_name,
-                    "assigned_designer_id": None,
-                    "utm_source": mock_ad,
-                    "status": "初次洽談",
-                }).execute()
+        if mode.startswith("既有"):
+            if not intakes:
+                st.info("目前沒有公海客戶可追加，請先建立全新客戶。")
+                return
 
-                insert_message(mock_event_id, fake_line_id, "client", mock_msg)
+            options = {
+                f"{c.get('name', '')} ｜ 事件ID {c['line_user_id']} ｜ 已有 {c['msg_count']} 則": c
+                for c in intakes
+            }
+            picked = st.selectbox("選擇要追加訊息的客戶（事件）", list(options.keys()), key="sim_existing")
+            target = options[picked]
 
-                st.toast(f"【{mock_name}】已進入公海，請於下方總表點選指派。", icon="📥")
-                st.session_state.intake_version += 1
-                st.rerun()
-            except Exception as e:
-                st.error(f"模擬進件寫入失敗: {e}")
+            append_msg = st.text_area(
+                "客戶追加的訊息",
+                value="我想追加詢問，大約什麼時候可以約現場丈量？",
+                key="sim_append_msg",
+            )
+
+            if st.button("➕ 追加到同一事件", type="primary", key="sim_append_btn"):
+                try:
+                    # 同一 LINE ID → 只新增訊息，不建立新的 contact
+                    insert_message(new_id("msg_append"), target["line_user_id"], "client", append_msg)
+                    st.toast(f"已追加到【{target.get('name', '')}】的同一事件", icon="➕")
+                    st.session_state.intake_version += 1
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"追加訊息失敗: {e}")
+
+        else:
+            col1, col2 = st.columns(2)
+            with col1:
+                mock_name = st.text_input("輸入模擬屋主姓名", value="竹北小明", key="sim_name")
+            with col2:
+                mock_ad = st.selectbox("選擇模擬點擊的 QR Code / 廣告來源", AD_SOURCES, key="sim_ad")
+            mock_msg = st.text_area(
+                "模擬屋主在 LINE 傳送的【第一條】諮詢內容：",
+                value="你好，我想諮詢新成屋室內設計，預算大約30萬！",
+                key="sim_msg",
+            )
+
+            if st.button("📥 模擬全新進件（建立新事件）", type="primary", key="sim_submit"):
+                fake_line_id = new_id("LINE_USER")
+                try:
+                    supabase.table("contacts").insert({
+                        "line_user_id": fake_line_id,
+                        "name": mock_name,
+                        "assigned_designer_id": None,
+                        "utm_source": mock_ad,
+                        "status": "初次洽談",
+                    }).execute()
+
+                    insert_message(new_id("msg_first"), fake_line_id, "client", mock_msg)
+
+                    st.toast(f"【{mock_name}】已建立新事件，請於總表點選指派。", icon="📥")
+                    st.session_state.intake_version += 1
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"模擬進件寫入失敗: {e}")
 
 
 def render_intake_table_and_assign(intakes: list, user_options: dict):
-    """總表 + 點選後的詳情與指派區"""
+    """總表（一列 = 一個事件）+ 點選後的詳情與指派區"""
     def summary(text: str) -> str:
         return text if len(text) <= 20 else text[:20] + "..."
 
     rows = [{
-        "進件時間": (c.get("created_at") or "")[:16].replace("T", " "),
+        "事件ID": c["line_user_id"],
+        "進件時間": fmt_time(c.get("created_at")),
         "客戶姓名": c.get("name", ""),
         "廣告來源": c.get("utm_source") or "未知",
         "首次諮詢簡述": summary(c["first_message"]),
-        "訊息數": c["msg_count"],
+        "客戶訊息數": c["msg_count"],
+        "最新訊息時間": fmt_time(c.get("last_time")),
     } for c in intakes]
 
     event = st.dataframe(
@@ -213,20 +272,21 @@ def render_intake_table_and_assign(intakes: list, user_options: dict):
 
     selected_rows = event.selection.rows
     if not selected_rows:
-        st.info("👆 請點選上方總表中的一筆客戶，即可查看完整內容並進行指派。")
+        st.info("👆 請點選上方總表中的一筆事件，即可查看完整內容並進行指派。")
         return
 
     contact = intakes[selected_rows[0]]
     line_id = contact["line_user_id"]
 
-    st.markdown(f"#### 🔍 客戶詳情：{contact.get('name', '')}")
+    st.markdown(f"#### 🔍 事件詳情：{contact.get('name', '')}")
     st.caption(
-        f"🎯 廣告來源：{contact.get('utm_source') or '未知'} ｜ "
-        f"🕒 進件時間：{(contact.get('created_at') or '')[:16].replace('T', ' ')}"
+        f"🆔 事件ID：{line_id} ｜ 🎯 廣告來源：{contact.get('utm_source') or '未知'} ｜ "
+        f"🕒 進件時間：{fmt_time(contact.get('created_at'))} ｜ "
+        f"💬 客戶共 {contact['msg_count']} 則訊息"
     )
     st.info(f"**首次諮詢內容：**\n\n{contact['first_message'] or '（無諮詢內容）'}")
 
-    with st.expander(f"💬 完整對話紀錄（共 {contact['msg_count']} 則）", expanded=False):
+    with st.expander(f"💬 完整對話紀錄（共 {len(contact['history'])} 則）", expanded=False):
         if not contact["history"]:
             st.write("尚無對話紀錄。")
         for m in contact["history"]:
@@ -271,22 +331,22 @@ def render_tab_assign(current_user, user_options: dict):
         st.info("💡 請在左側將身分切換為主管（BOSS），即可解鎖派工工具。")
         return
 
-    st.write("💡 新客進件時為「公海狀態」，僅有行政主管可進行首次指派。")
-    render_intake_simulator()
+    st.write("💡 新客進件時為「公海狀態」，同一位客戶在指派前的所有訊息都歸為同一事件。")
 
-    st.markdown("#### 📋 新客進件總表（公海）")
     try:
         intakes = fetch_unassigned_intakes()
     except Exception as e:
         st.error(f"讀取進件總表失敗: {e}")
         return
 
+    render_intake_simulator(intakes)
+
+    st.markdown("#### 📋 新客進件總表（公海｜一列 = 一個事件）")
     if not intakes:
         st.info("🎉 目前沒有待指派的新客，公海已清空！")
         return
 
     render_intake_table_and_assign(intakes, user_options)
-
 
 # ==========================================
 # 💬 7. 分頁 B：熟客追加新對話 (自動分流測試)
