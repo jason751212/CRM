@@ -112,8 +112,156 @@ def render_sidebar(user_options: dict):
 
 
 # ==========================================
-# 📋 6. 分頁 A：新客首期派工 (限主管)
+# 📋 6. 分頁 A：新客進件總表 + 主管指派 (限主管)
 # ==========================================
+if "intake_version" not in st.session_state:
+    st.session_state.intake_version = 0  # 用來重置總表的選取狀態
+
+
+def fetch_unassigned_intakes() -> list:
+    """撈取尚未指派（公海）的新客，並附上首次諮詢內容與訊息數"""
+    contacts = (
+        supabase.table("contacts")
+        .select("*")
+        .is_("assigned_designer_id", "null")
+        .order("created_at", desc=True)
+        .execute()
+        .data
+    )
+    if not contacts:
+        return []
+
+    ids = [c["line_user_id"] for c in contacts]
+    msgs = (
+        supabase.table("messages")
+        .select("line_user_id, message_text, created_at, sender_type")
+        .in_("line_user_id", ids)
+        .order("created_at", desc=False)
+        .execute()
+        .data
+    )
+
+    history_map: dict = {}
+    for m in msgs:
+        history_map.setdefault(m["line_user_id"], []).append(m)
+
+    for c in contacts:
+        history = history_map.get(c["line_user_id"], [])
+        clients = [m for m in history if m.get("sender_type") == "client"]
+        c["history"] = history
+        c["msg_count"] = len(history)
+        c["first_message"] = clients[0]["message_text"] if clients else ""
+    return contacts
+
+
+def render_intake_simulator():
+    """模擬新客進件（只建立公海客戶，不指定設計師）"""
+    with st.expander("🧪 模擬新客進件（測試用）", expanded=False):
+        col1, col2 = st.columns(2)
+        with col1:
+            mock_name = st.text_input("輸入模擬屋主姓名", value="竹北小明", key="sim_name")
+        with col2:
+            mock_ad = st.selectbox("選擇模擬點擊的 QR Code / 廣告來源", AD_SOURCES, key="sim_ad")
+        mock_msg = st.text_area(
+            "模擬屋主在 LINE 傳送的【第一條】諮詢內容：",
+            value="你好，我想諮詢新成屋室內設計，預算大約30萬！",
+            key="sim_msg",
+        )
+
+        if st.button("📥 模擬進件（進入公海）", type="primary", key="sim_submit"):
+            fake_line_id = f"LINE_USER_{random.randint(1000, 9999)}"
+            mock_event_id = f"msg_first_{random.randint(1000, 9999)}"
+            try:
+                supabase.table("contacts").insert({
+                    "line_user_id": fake_line_id,
+                    "name": mock_name,
+                    "assigned_designer_id": None,
+                    "utm_source": mock_ad,
+                    "status": "初次洽談",
+                }).execute()
+
+                insert_message(mock_event_id, fake_line_id, "client", mock_msg)
+
+                st.toast(f"【{mock_name}】已進入公海，請於下方總表點選指派。", icon="📥")
+                st.session_state.intake_version += 1
+                st.rerun()
+            except Exception as e:
+                st.error(f"模擬進件寫入失敗: {e}")
+
+
+def render_intake_table_and_assign(intakes: list, user_options: dict):
+    """總表 + 點選後的詳情與指派區"""
+    def summary(text: str) -> str:
+        return text if len(text) <= 20 else text[:20] + "..."
+
+    rows = [{
+        "進件時間": (c.get("created_at") or "")[:16].replace("T", " "),
+        "客戶姓名": c.get("name", ""),
+        "廣告來源": c.get("utm_source") or "未知",
+        "首次諮詢簡述": summary(c["first_message"]),
+        "訊息數": c["msg_count"],
+    } for c in intakes]
+
+    event = st.dataframe(
+        pd.DataFrame(rows),
+        use_container_width=True,
+        hide_index=True,
+        on_select="rerun",
+        selection_mode="single-row",
+        key=f"intake_table_{st.session_state.intake_version}",
+    )
+
+    selected_rows = event.selection.rows
+    if not selected_rows:
+        st.info("👆 請點選上方總表中的一筆客戶，即可查看完整內容並進行指派。")
+        return
+
+    contact = intakes[selected_rows[0]]
+    line_id = contact["line_user_id"]
+
+    st.markdown(f"#### 🔍 客戶詳情：{contact.get('name', '')}")
+    st.caption(
+        f"🎯 廣告來源：{contact.get('utm_source') or '未知'} ｜ "
+        f"🕒 進件時間：{(contact.get('created_at') or '')[:16].replace('T', ' ')}"
+    )
+    st.info(f"**首次諮詢內容：**\n\n{contact['first_message'] or '（無諮詢內容）'}")
+
+    with st.expander(f"💬 完整對話紀錄（共 {contact['msg_count']} 則）", expanded=False):
+        if not contact["history"]:
+            st.write("尚無對話紀錄。")
+        for m in contact["history"]:
+            role = "user" if m.get("sender_type") == "client" else "assistant"
+            with st.chat_message(role):
+                st.write(m.get("message_text", ""))
+
+    st.markdown("##### 👩‍🎨 指派設計師")
+    designer_keys = [k for k, v in user_options.items() if v["role"] == "designer"]
+    if not designer_keys:
+        st.warning("目前沒有可指派的設計師帳號。")
+        return
+
+    col_a, col_b = st.columns([2, 1])
+    with col_a:
+        designer_name = st.selectbox(
+            "選擇要分派的設計師",
+            designer_keys,
+            key=f"assign_designer_{line_id}",
+        )
+    with col_b:
+        st.write("")  # 對齊按鈕高度
+        if st.button("✅ 確認指派", type="primary", key=f"assign_btn_{line_id}", use_container_width=True):
+            try:
+                supabase.table("contacts").update({
+                    "assigned_designer_id": user_options[designer_name]["id"],
+                }).eq("line_user_id", line_id).execute()
+
+                st.toast(f"【{contact.get('name', '')}】已指派給【{designer_name}】", icon="🎉")
+                st.session_state.intake_version += 1
+                st.rerun()
+            except Exception as e:
+                st.error(f"指派失敗: {e}")
+
+
 def render_tab_assign(current_user, user_options: dict):
     if current_user and current_user["role"] != "admin":
         st.warning(
@@ -124,52 +272,20 @@ def render_tab_assign(current_user, user_options: dict):
         return
 
     st.write("💡 新客進件時為「公海狀態」，僅有行政主管可進行首次指派。")
-    col1, col2, col3 = st.columns(3)
+    render_intake_simulator()
 
-    with col1:
-        mock_name = st.text_input("輸入模擬屋主姓名", value="竹北小明")
-    with col2:
-        mock_ad = st.selectbox("選擇模擬點擊的 QR Code / 廣告來源", AD_SOURCES)
-    mock_designer_name, mock_designer_id = None, None
-    with col3:
-        if user_options:
-            designer_keys = [k for k, v in user_options.items() if v["role"] == "designer"]
-            mock_designer_name = st.selectbox("指定分派給哪位設計師 (限主管權限)", designer_keys)
-            mock_designer_id = user_options[mock_designer_name]["id"]
+    st.markdown("#### 📋 新客進件總表（公海）")
+    try:
+        intakes = fetch_unassigned_intakes()
+    except Exception as e:
+        st.error(f"讀取進件總表失敗: {e}")
+        return
 
-    mock_msg = st.text_area(
-        "模擬屋主在 LINE 傳送的【第一條】諮詢內容：",
-        value="你好，我想諮詢新成屋室內設計，預算大約30萬！",
-    )
+    if not intakes:
+        st.info("🎉 目前沒有待指派的新客，公海已清空！")
+        return
 
-    if st.button("🚀 執行新客首期 Webhook 派工並寫入", type="primary"):
-        if mock_designer_id is None:
-            st.error("找不到可指派的設計師，請先在 Supabase 寫入使用者資料。")
-            return
-
-        fake_line_id = f"LINE_USER_{random.randint(1000, 9999)}"
-        mock_event_id = f"msg_first_{random.randint(1000, 9999)}"
-
-        try:
-            supabase.table("contacts").insert({
-                "line_user_id": fake_line_id,
-                "name": mock_name,
-                "assigned_designer_id": mock_designer_id,
-                "utm_source": mock_ad,
-                "status": "初次洽談",
-            }).execute()
-
-            insert_message(mock_event_id, fake_line_id, "client", mock_msg)
-
-            st.balloons()
-            st.success(
-                f"🎉 成功分派！【{mock_name}】已正式歸屬給設計師【{mock_designer_name}】，"
-                "請切換至「📱 C 區：LINE 企業客服工作台」查看對話。"
-            )
-            st.rerun()
-
-        except Exception as e:
-            st.error(f"模擬進件寫入失敗: {e}")
+    render_intake_table_and_assign(intakes, user_options)
 
 
 # ==========================================
