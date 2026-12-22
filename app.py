@@ -297,21 +297,16 @@ if (
     df_kpi = pd.DataFrame(kpi_data)
     st.bar_chart(df_kpi, x="設計師", y="戶數", color="指標", stack=False)
 
-
-# ==========================================
-# 📋 6. 下半部：核心隔離顯示名單
-# ==========================================
+# =====================================================================
+# 💬 6 & 7. 擬真桌面版 LINE 雙欄互動中樞 (局部自動刷新 + 圖文收發 + 狀態更新)
+# =====================================================================
 st.markdown("---")
-
-# ✅ FIX 6: 提前初始化，避免 section 7 因條件未達成而 NameError
-target_line_user_id_for_chat: str | None = None
-selected_chat_name: str = ""
 
 if current_user:
     limit_count = 30 if current_user["role"] == "admin" else 10
     st.subheader(
-        f"📋 客戶追蹤名單 ── 【{st.session_state.mock_tenant}】"
-        f" ❯ 登入視角：{current_user['name']} (保留最新 {limit_count} 則)"
+        f"💬 LINE 企業客服工作台 ── 【{st.session_state.mock_tenant}】"
+        f" ❯ 登入視角：{current_user['name']}"
     )
 
     if st.session_state.mock_tenant == "他牌系統家具":
@@ -320,153 +315,177 @@ if current_user:
             "（愛沐家居）的客戶資料已受底層保護，完全不顯示。"
         )
     else:
+        # 撈取權限內的客戶名單
         try:
             if current_user["role"] == "admin":
-                query = (
-                    supabase.table("v_designer_contacts")
-                    .select("*")
-                    .limit(30)
-                    .execute()
-                )
+                query = supabase.table("v_designer_contacts").select("*").order("created_at", desc=True).limit(30).execute()
             else:
                 query = (
                     supabase.table("v_designer_contacts")
                     .select("*")
                     .eq("assigned_designer_id", current_user["id"])
+                    .order("created_at", desc=True)
                     .limit(10)
                     .execute()
                 )
-
-            contacts_df = pd.DataFrame(query.data)
-
-            if not contacts_df.empty:
-                st.write("👉 點選特定客戶查看完整 LINE 歷史對話流：")
-
-                if (
-                    "line_user_id"   in contacts_df.columns
-                    and "contact_name" in contacts_df.columns
-                ):
-                    contact_list_for_select = (
-                        contacts_df.set_index("contact_name")["line_user_id"].to_dict()
-                    )
-                    selected_chat_name = st.selectbox(
-                        "選擇要審查與回覆的屋主聊天室：",
-                        list(contact_list_for_select.keys()),
-                    )
-                    target_line_user_id_for_chat = contact_list_for_select[selected_chat_name]
-
-                rename_dict = {
-                    "contact_name":  "客戶名稱",
-                    "ad_source":     "🎯 廣告來源標籤",
-                    "case_status":   "📈 案件狀態",
-                    "designer_name": "負責設計師",
-                    "last_message":  "💬 摘要最新訊息",
-                }
-                actual_rename = {k: v for k, v in rename_dict.items() if k in contacts_df.columns}
-                contacts_df   = contacts_df.rename(columns=actual_rename)
-                display_cols  = [col for col in contacts_df.columns if col in rename_dict.values()]
-
-                if display_cols:
-                    st.dataframe(contacts_df[display_cols], use_container_width=True, hide_index=True)
-                else:
-                    st.dataframe(contacts_df, use_container_width=True, hide_index=True)
-            else:
-                st.info("💡 目前您的名下沒有任何客戶名單。")
-
+            contacts_list = query.data
         except Exception as e:
-            st.error(f"讀取安全檢視表失敗: {e}")
+            st.error(f"讀取客戶名單失敗: {e}")
+            contacts_list = []
 
-
-# =====================================================================
-# 💬 7. 終極自證＋全新升級：真．LINE 雙向互動回覆中樞 (100% 掌握雙向對話)
-# =====================================================================
-if target_line_user_id_for_chat:
-    st.markdown("---")
-    st.subheader(f"📱 LINE 官方帳號對話流控制台 ❯ 正在檢視：【{selected_chat_name}】")
-    st.write("💡 員工在此介面直接回覆，系統會同步利用 LINE API 發送至客戶手機，並 100% 留存完整對話流！")
-
-    # 初始化一鍵快發點擊狀態
-    click_key = f"quick_text_{target_line_user_id_for_chat}"
-    if click_key not in st.session_state:
-        st.session_state[click_key] = ""
-
-    # ⚡ 一鍵快發金句工具列
-    st.write("⚡ **一鍵快發金句工具箱：**")
-    c1, c2, c3 = st.columns(3)
-
-    with c1:
-        if st.button("📍 傳送門市地址", use_container_width=True):
-            st.session_state[click_key] = "我們竹北旗艦店的地址是：新竹縣竹北市成功十五街XX號，歡迎預約參觀！"
-    with c2:
-        if st.button("💳 傳送匯款帳號", use_container_width=True):
-            st.session_state[click_key] = "專用帳戶：玉山銀行 (808) 帳號：XXXX-XXXX-XXXX"
-    with c3:
-        if st.button("⏱️ 提醒安排丈量", use_container_width=True):
-            st.session_state[click_key] = "您好，想與您確認這週是否有空檔，我們可以安排設計師過去現場量測尺寸喔！"
-
-    if st.session_state[click_key]:
-        st.info(f"📋 **已載入待發金句**：{st.session_state[click_key]}")
-        if st.button("🚀 證實一鍵同步發送該金句", type="primary"):
-            mock_reply_event_id = f"msg_reply_{random.randint(1000, 9999)}"
-            try:
-                supabase.table("messages").insert({
-                    "line_message_id": mock_reply_event_id,
-                    "line_user_id":    target_line_user_id_for_chat,
-                    "sender_type":     "staff",
-                    "message_text":    st.session_state[click_key],
-                }).execute()
-                st.session_state[click_key] = ""
-                st.toast("金句已同步透過 LINE API 發送！", icon="🚀")
-                st.rerun()
-            except Exception as e:
-                st.error(f"發送金句失敗: {e}")
-
-    st.write("---")
-
-    # 🔄 拉取完整歷史紀錄（按時間正序排列）
-    try:
-        messages_query = (
-            supabase.table("messages")
-            .select("*")
-            .eq("line_user_id", target_line_user_id_for_chat)
-            .order("created_at", desc=False)
-            .execute()
-        )
-        chat_history = messages_query.data
-
-        if chat_history:
-            for msg in chat_history:
-                sender_type = msg.get("sender_type")
-                if sender_type == "client":
-                    with st.chat_message("user", avatar="👤"):
-                        st.write(f"**{selected_chat_name}**")
-                        st.write(msg.get("message_text"))
-                        if "created_at" in msg:
-                            st.caption(f"發送時間: {msg['created_at'][:19].replace('T', ' ')}")
-                else:
-                    with st.chat_message("assistant", avatar="👩‍🎨"):
-                        st.write(f"**公司客服 ({current_user['name']}) ❯ 回覆**")
-                        st.write(msg.get("message_text"))
-                        if "created_at" in msg:
-                            st.caption(f"回覆時間: {msg['created_at'][:19].replace('T', ' ')}")
+        if not contacts_list:
+            st.info("💡 目前您的名下沒有任何客戶名單，請先至上方分頁 A 進行新客派工。")
         else:
-            st.info("💡 該客戶目前尚無詳細訊息對話流紀錄。")
+            # 初始化當前選中的客戶狀態
+            if "active_chat_line_id" not in st.session_state or st.session_state.active_chat_line_id not in [c["line_user_id"] for c in contacts_list]:
+                st.session_state.active_chat_line_id = contacts_list[0]["line_user_id"]
 
-        # 底部對話輸入框
-        if staff_reply := st.chat_input("請輸入回覆屋主的訊息..."):
-            mock_reply_event_id = f"msg_reply_{random.randint(1000, 9999)}"
-            try:
-                supabase.table("messages").insert({
-                    "line_message_id": mock_reply_event_id,
-                    "line_user_id":    target_line_user_id_for_chat,
-                    "sender_type":     "staff",
-                    "message_text":    staff_reply,
-                }).execute()
-                # 🚀 未來在此處插入呼叫 LINE Messaging API 的真實發送 Function
-                st.toast("回覆訊息已同步寫入歷史流並發送！", icon="💬")
-                st.rerun()
-            except Exception as e:
-                st.error(f"手動發送回覆失敗: {e}")
+            # ---------------------------------------------------------
+            # 📐 建立 LINE 桌面版左右雙欄佈局 (左：聯絡人列表 / 右：對話視窗)
+            # ---------------------------------------------------------
+            col_list, col_chat = st.columns([1, 2.3], gap="medium")
 
-    except Exception as e:
-        st.error(f"拉取完整對話歷史流失敗: {e}")
+            # === 左欄：客戶聯絡人列表 ===
+            with col_list:
+                st.markdown("#### 📇 客戶對話列表")
+                with st.container(height=620, border=True):
+                    for c in contacts_list:
+                        is_active = (c["line_user_id"] == st.session_state.active_chat_line_id)
+                        last_msg_preview = c.get("last_message") or "（尚無對話紀錄）"
+                        if len(last_msg_preview) > 16:
+                            last_msg_preview = last_msg_preview[:16] + "..."
+
+                        btn_label = (
+                            f"{'🟢 ' if is_active else '👤 '}{c['contact_name']} ｜ {c['case_status']}\n"
+                            f"💬 {last_msg_preview}"
+                        )
+                        if st.button(
+                            btn_label,
+                            key=f"select_chat_{c['line_user_id']}",
+                            use_container_width=True,
+                            type="primary" if is_active else "secondary",
+                        ):
+                            st.session_state.active_chat_line_id = c["line_user_id"]
+                            st.rerun()
+
+            # 取得目前選中客戶的完整資訊
+            active_contact = next(
+                (c for c in contacts_list if c["line_user_id"] == st.session_state.active_chat_line_id),
+                contacts_list[0]
+            )
+            target_line_id = active_contact["line_user_id"]
+            selected_chat_name = active_contact["contact_name"]
+
+            # === 右欄：擬真 LINE 聊天主視窗 ===
+            with col_chat:
+                # 1. 聊天室頂部資訊列 + 即時更新案件狀態 (可直接連動上方 KPI 圖表)
+                header_c1, header_c2 = st.columns([2, 1])
+                with header_c1:
+                    st.markdown(f"#### 📱 {selected_chat_name}")
+                    st.caption(f"🎯 來源：{active_contact.get('ad_source', '未知')} ｜ 👩‍🎨 負責：{active_contact.get('designer_name', '未指派')}")
+                with header_c2:
+                    status_options = ["初次洽談", "現場丈量", "報價討論", "已簽約成交", "暫緩追蹤"]
+                    current_status = active_contact.get("case_status") if active_contact.get("case_status") in status_options else "初次洽談"
+                    new_status = st.selectbox(
+                        "案件進度",
+                        status_options,
+                        index=status_options.index(current_status),
+                        key=f"status_sel_{target_line_id}",
+                        label_visibility="collapsed"
+                    )
+                    if new_status != current_status:
+                        supabase.table("contacts").update({"status": new_status}).eq("line_user_id", target_line_id).execute()
+                        st.toast(f"已將【{selected_chat_name}】狀態更新為：{new_status}", icon="📈")
+                        st.rerun()
+
+                # 2. 局部自動刷新對話氣泡區 (每 2 秒靜默更新，不打斷打字與畫面)
+                @st.fragment(run_every="2s")
+                def render_live_chat_stream(line_uid: str, client_name: str, staff_name: str):
+                    with st.container(height=360, border=True):
+                        try:
+                            res = (
+                                supabase.table("messages")
+                                .select("*")
+                                .eq("line_user_id", line_uid)
+                                .order("created_at", desc=False)
+                                .execute()
+                            )
+                            msgs = res.data
+                        except Exception as err:
+                            st.error(f"訊息載入異常: {err}")
+                            msgs = []
+
+                        if not msgs:
+                            st.info("💡 尚無歷史對話，請在下方輸入訊息開始與客戶互動。")
+                        else:
+                            for m in msgs:
+                                time_str = m["created_at"][11:16] if m.get("created_at") else ""
+                                text_content = m.get("message_text", "")
+
+                                if m.get("sender_type") == "client":
+                                    with st.chat_message("user", avatar="👤"):
+                                        st.markdown(f"**{client_name}** `{time_str}`")
+                                        st.write(text_content)
+                                else:
+                                    with st.chat_message("assistant", avatar="👩‍🎨"):
+                                        st.markdown(f"**{staff_name} (愛沐客服)** `{time_str}`")
+                                        # 若包含模擬圖片標記則渲染預覽圖
+                                        if text_content.startswith("[圖片傳送] "):
+                                            st.info(f"🖼️ 已發送設計圖檔：{text_content.replace('[圖片傳送] ', '')}")
+                                        else:
+                                            st.write(text_content)
+
+                render_live_chat_stream(target_line_id, selected_chat_name, current_user["name"])
+
+                # 3. 設計師快捷工具列 (一鍵金句 + 傳送設計圖)
+                with st.expander("⚡ 快捷金句與傳送設計圖工具", expanded=False):
+                    q1, q2, q3 = st.columns(3)
+                    quick_msg_to_send = None
+
+                    with q1:
+                        if st.button("📍 傳送門市地址", key=f"q_addr_{target_line_id}", use_container_width=True):
+                            quick_msg_to_send = "我們竹北旗艦店的地址是：新竹縣竹北市成功十五街XX號，歡迎預約參觀！"
+                    with q2:
+                        if st.button("💳 傳送匯款帳號", key=f"q_bank_{target_line_id}", use_container_width=True):
+                            quick_msg_to_send = "專用帳戶：玉山銀行 (808) 帳號：XXXX-XXXX-XXXX"
+                    with q3:
+                        if st.button("⏱️ 預約現場丈量", key=f"q_meas_{target_line_id}", use_container_width=True):
+                            quick_msg_to_send = "您好，想與您確認這週是否有空檔，我們可以安排設計師過去現場量測尺寸喔！"
+
+                    if quick_msg_to_send:
+                        supabase.table("messages").insert({
+                            "line_message_id": f"msg_quick_{random.randint(10000, 99999)}",
+                            "line_user_id": target_line_id,
+                            "sender_type": "staff",
+                            "message_text": quick_msg_to_send,
+                        }).execute()
+                        st.rerun()
+
+                    uploaded_img = st.file_uploader(
+                        "📐 上傳平面圖 / 3D 渲染圖傳送給客戶",
+                        type=["png", "jpg", "jpeg"],
+                        key=f"img_up_{target_line_id}"
+                    )
+                    if uploaded_img and st.button("📤 確認傳送圖片至 LINE", key=f"send_img_{target_line_id}", type="primary"):
+                        supabase.table("messages").insert({
+                            "line_message_id": f"msg_img_{random.randint(10000, 99999)}",
+                            "line_user_id": target_line_id,
+                            "sender_type": "staff",
+                            "message_text": f"[圖片傳送] {uploaded_img.name}",
+                        }).execute()
+                        st.toast("圖片已發送！", icon="🖼️")
+                        st.rerun()
+
+                # 4. 底部原生對話輸入框 (按 Enter 立即發送)
+                if staff_reply := st.chat_input(f"傳送訊息給 {selected_chat_name}（按 Enter 發送）..."):
+                    try:
+                        supabase.table("messages").insert({
+                            "line_message_id": f"msg_reply_{random.randint(10000, 99999)}",
+                            "line_user_id": target_line_id,
+                            "sender_type": "staff",
+                            "message_text": staff_reply,
+                        }).execute()
+                        # 🚀 未來在此處呼叫 LINE Messaging API Push 函式
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"發送失敗: {e}")
