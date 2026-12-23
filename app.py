@@ -596,7 +596,7 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
         for m in msgs:
             time_str = m["created_at"][11:16] if m.get("created_at") else ""
             text_content = m.get("message_text", "")
-            if m.get("sender_type") == "client":
+            if m.get("sender_type") in ("client", "user"):
                 with st.chat_message("user", avatar="👤"):
                     st.markdown(f"{client_name} {time_str}")
                     if "stickershop.line-scdn.net" in text_content:
