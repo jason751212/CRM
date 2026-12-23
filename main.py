@@ -26,35 +26,42 @@ def health_check():
 async def webhook(request: Request):
     signature = request.headers.get("X-Line-Signature", "")
     body = await request.body()
+    print(f"🔔 收到 Webhook 請求 | Body: {body.decode('utf-8')}", flush=True)
     try:
         handler.handle(body.decode("utf-8"), signature)
     except InvalidSignatureError:
+        print("❌ 簽章驗證失敗 (LINE_CHANNEL_SECRET 可能錯誤)", flush=True)
         raise HTTPException(status_code=400, detail="Invalid signature")
+    except Exception as e:
+        print(f"❌ Webhook 處理發生例外錯誤: {e}", flush=True)
     return "OK"
 
 @handler.add(MessageEvent, message=TextMessageContent)
 def handle_message(event):
     user_id = event.source.user_id
     user_text = event.message.text
+    print(f"📩 進入文字訊息處理: {user_text} | Supabase已連線: {bool(supabase)}", flush=True)
 
     # 1. 將訊息寫入 Supabase
     if supabase:
         try:
-            # 確保客戶名單 (contacts) 有此人（若你的系統有外鍵關聯才需要）
+            # 確保客戶名單 (contacts) 有此人
             supabase.table("contacts").upsert({
                 "line_user_id": user_id,
                 "status": "new"
             }, on_conflict="line_user_id").execute()
 
-            # 寫入對話訊息 (messages) ※請確認欄位名稱是否與你的資料表一致
+            # 寫入對話訊息 (messages)
             supabase.table("messages").insert({
                 "line_user_id": user_id,
                 "sender": "user",
                 "content": user_text
             }).execute()
-            print(f"✅ 成功寫入 Supabase: {user_id} -> {user_text}")
+            print(f"✅ 成功寫入 Supabase: {user_id} -> {user_text}", flush=True)
         except Exception as e:
-            print(f"❌ Supabase 寫入失敗: {e}")
+            print(f"❌ Supabase 寫入失敗: {e}", flush=True)
+    else:
+        print("⚠️ 跳過寫入：請檢查 Render 的 SUPABASE_URL 與 SUPABASE_KEY 環境變數！", flush=True)
 
     # 2. 回覆 LINE 訊息
     with ApiClient(configuration) as api_client:
