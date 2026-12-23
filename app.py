@@ -22,7 +22,7 @@ except Exception:
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 try:
-    LINE_ACCESS_TOKEN = st.secrets["8VkEQcfb7mqeC2h7u1VF1SgWxGm/DYYVr4lLvOmtUFmKtK8XJDdDiZ3aq+84/sKSwGAWyxizSb5lPLNCCVPSvdYBqIloo+rbtxubpGMY8gmS5Fo1LM2bkHbpN2G0LCDV3M5shc6S9VSiKmyFCuA/xAdB04t89/1O/w1cDnyilFU="]
+    LINE_ACCESS_TOKEN = st.secrets["LINE_CHANNEL_ACCESS_TOKEN"]
 except Exception:
     LINE_ACCESS_TOKEN = ""
 # ==========================================
