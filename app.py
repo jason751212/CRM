@@ -8,8 +8,116 @@ import json
 import urllib.request
 import urllib.error
 
-st.set_page_config(layout="wide", page_title="Amour CRM 企業管理系統")
+st.set_page_config(
+    layout="wide",
+    page_title="Amour CRM 企業管理系統",
+    page_icon="🏛️",
+    initial_sidebar_state="collapsed",
+)
+# ==========================================
+# 🎨 企業級響應式視覺與行動端 UX 樣式表
+# ==========================================
+st.markdown("""
+<style>
+    /* 1. 全域字體與頂部留白優化（手機螢幕更寬敞） */
+    html, body, [class*="css"] {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+    }
+    .block-container {
+        padding-top: 1.5rem !important;
+        padding-bottom: 2rem !important;
+        max-width: 1400px;
+    }
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
 
+    /* 2. 品牌標題與副標題質感升級 */
+    h1 {
+        color: #1E293B !important;
+        font-weight: 700 !important;
+        letter-spacing: -0.5px;
+        font-size: 1.75rem !important;
+        margin-bottom: 0.2rem !important;
+    }
+    h2, h3, h4 {
+        color: #334155 !important;
+        font-weight: 600 !important;
+    }
+
+    /* 3. 分頁籤（Tabs）改為現代膠囊/底線企業風格 */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 6px;
+        background-color: #EFECE6;
+        padding: 5px;
+        border-radius: 10px;
+        overflow-x: auto; /* 手機版分頁過多時可橫向滑動不折行 */
+        flex-wrap: nowrap;
+    }
+    .stTabs [data-baseweb="tab"] {
+        height: 40px;
+        white-space: nowrap;
+        border-radius: 7px;
+        padding: 0 14px;
+        font-weight: 500;
+        color: #475569;
+        border: none !important;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #FFFFFF !important;
+        color: #1E293B !important;
+        font-weight: 700 !important;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+
+    /* 4. 客戶列表按鈕與操作按鈕（加大觸控區、文字靠左對齊更像 LINE 列表） */
+    .stButton > button {
+        border-radius: 8px !important;
+        min-height: 44px !important;
+        font-weight: 500 !important;
+        transition: all 0.15s ease;
+    }
+    /* C 區左側客戶清單按鈕微調 */
+    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button {
+        text-align: left !important;
+        justify-content: flex-start !important;
+        line-height: 1.45 !important;
+        padding: 10px 14px !important;
+        border: 1px solid #E2E8F0 !important;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button[kind="primary"] {
+        background-color: #2C3E50 !important;
+        border-color: #2C3E50 !important;
+        color: #FFFFFF !important;
+    }
+
+    /* 5. 聊天訊息氣泡層次強化 */
+    [data-testid="stChatMessage"] {
+        background-color: #FFFFFF;
+        border: 1px solid #EAE8E1;
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin-bottom: 8px;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+    }
+
+    /* 6. 手機版專屬適配（螢幕寬度小於 768px 時自動調整） */
+    @media (max-width: 768px) {
+        .block-container {
+            padding-left: 0.75rem !important;
+            padding-right: 0.75rem !important;
+            padding-top: 1rem !important;
+        }
+        /* 防止 iOS Safari 點擊輸入框時畫面自動放大 */
+        input, textarea, select, [data-testid="stChatInput"] textarea {
+            font-size: 16px !important;
+        }
+        /* 手機版縮短客戶列表容器高度，避免滑不到下方聊天室 */
+        div[data-testid="stVerticalBlockBorderWrapper"] {
+            max-height: 240px !important;
+        }
+    }
+</style>
+""", unsafe_allow_html=True)
 # ==========================================
 # 🏦 1. Supabase 連線初始化
 # ==========================================
@@ -506,7 +614,7 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
 
 def render_contact_list(contacts_list: list):
     st.markdown("#### 📇 客戶對話列表")
-    with st.container(height=600, border=True):
+    with st.container(height=320, border=True):
         for c in contacts_list:
             is_active = c["line_user_id"] == st.session_state.active_chat_line_id
             preview = c.get("last_message") or "（尚無對話紀錄）"
