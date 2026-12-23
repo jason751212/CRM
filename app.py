@@ -287,7 +287,7 @@ def render_intake_simulator(intakes: list):
 def render_intake_table_and_assign(intakes: list, user_options: dict):
     """總表（一列 = 一個事件）+ 點選後的詳情與指派區"""
     def summary(text: str) -> str:
-        if text.startswith("https://line-scdn.net"):
+        if "stickershop.line-scdn.net" in text:
             return "[貼圖]"
         return text if len(text) <= 20 else text[:20] + "..."
 
@@ -333,7 +333,7 @@ def render_intake_table_and_assign(intakes: list, user_options: dict):
             role = "user" if m.get("sender_type") == "client" else "assistant"
             msg_txt = m.get("message_text", "")
             with st.chat_message(role):
-                if msg_txt.startswith("https://line-scdn.net"):
+                if "stickershop.line-scdn.net" in msg_txt:
                     st.image(msg_txt, width=120)
                 else:
                     st.write(msg_txt)
@@ -491,7 +491,7 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
             if m.get("sender_type") == "client":
                 with st.chat_message("user", avatar="👤"):
                     st.markdown(f"{client_name} {time_str}")
-                    if text_content.startswith("https://line-scdn.net"):
+                    if "stickershop.line-scdn.net" in text_content:
                         st.image(text_content, width=120)
                     else:
                         st.write(text_content)
@@ -510,7 +510,7 @@ def render_contact_list(contacts_list: list):
         for c in contacts_list:
             is_active = c["line_user_id"] == st.session_state.active_chat_line_id
             preview = c.get("last_message") or "（尚無對話紀錄）"
-            if preview.startswith("https://line-scdn.net"):
+            if "stickershop.line-scdn.net" in preview:
                 preview = "[貼圖]"
             elif len(preview) > 16:
                 preview = preview[:16] + "..."
