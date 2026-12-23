@@ -26,11 +26,9 @@ def health_check():
 async def webhook(request: Request):
     signature = request.headers.get("X-Line-Signature", "")
     body = await request.body()
-    print(f"🔔 收到 Webhook 請求 | Body: {body.decode('utf-8')}", flush=True)
     try:
         handler.handle(body.decode("utf-8"), signature)
     except InvalidSignatureError:
-        print("❌ 簽章驗證失敗 (LINE_CHANNEL_SECRET 可能錯誤)", flush=True)
         raise HTTPException(status_code=400, detail="Invalid signature")
     except Exception as e:
         print(f"❌ Webhook 處理發生例外錯誤: {e}", flush=True)
@@ -40,32 +38,38 @@ async def webhook(request: Request):
 def handle_message(event):
     user_id = event.source.user_id
     user_text = event.message.text
-    print(f"📩 進入文字訊息處理: {user_text} | Supabase已連線: {bool(supabase)}", flush=True)
 
-    # 1. 將訊息寫入 Supabase
-    if supabase:
-        try:
-            # 確保客戶名單 (contacts) 有此人
-            supabase.table("contacts").upsert({
-                "line_user_id": user_id,
-                "status": "new"
-            }, on_conflict="line_user_id").execute()
-
-            # 寫入對話訊息 (messages)
-            supabase.table("messages").insert({
-                "line_user_id": user_id,
-                "sender": "user",
-                "content": user_text
-            }).execute()
-            print(f"✅ 成功寫入 Supabase: {user_id} -> {user_text}", flush=True)
-        except Exception as e:
-            print(f"❌ Supabase 寫入失敗: {e}", flush=True)
-    else:
-        print("⚠️ 跳過寫入：請檢查 Render 的 SUPABASE_URL 與 SUPABASE_KEY 環境變數！", flush=True)
-
-    # 2. 回覆 LINE 訊息
     with ApiClient(configuration) as api_client:
         line_bot_api = MessagingApi(api_client)
+
+        # 1. 取得客戶的 LINE 顯示名稱
+        try:
+            profile = line_bot_api.get_profile(user_id)
+            display_name = profile.display_name
+        except Exception:
+            display_name = "LINE 客戶"
+
+        # 2. 將客戶資料與訊息寫入 Supabase
+        if supabase:
+            try:
+                # 寫入或更新客戶名單 (帶入必填的 name 欄位)
+                supabase.table("contacts").upsert({
+                    "line_user_id": user_id,
+                    "name": display_name,
+                    "status": "new"
+                }, on_conflict="line_user_id").execute()
+
+                # 寫入對話訊息
+                supabase.table("messages").insert({
+                    "line_user_id": user_id,
+                    "sender": "user",
+                    "content": user_text
+                }).execute()
+                print(f"✅ 成功寫入 Supabase: {display_name} ({user_id}) -> {user_text}", flush=True)
+            except Exception as e:
+                print(f"❌ Supabase 寫入失敗: {e}", flush=True)
+
+        # 3. 回覆 LINE 訊息
         line_bot_api.reply_message_with_http_info(
             ReplyMessageRequest(
                 reply_token=event.reply_token,
