@@ -249,6 +249,8 @@ def render_intake_simulator(intakes: list):
 def render_intake_table_and_assign(intakes: list, user_options: dict):
     """總表（一列 = 一個事件）+ 點選後的詳情與指派區"""
     def summary(text: str) -> str:
+        if text.startswith("https://line-scdn.net"):
+            return "[貼圖]"
         return text if len(text) <= 20 else text[:20] + "..."
 
     rows = [{
@@ -291,8 +293,12 @@ def render_intake_table_and_assign(intakes: list, user_options: dict):
             st.write("尚無對話紀錄。")
         for m in contact["history"]:
             role = "user" if m.get("sender_type") == "client" else "assistant"
+            msg_txt = m.get("message_text", "")
             with st.chat_message(role):
-                st.write(m.get("message_text", ""))
+                if msg_txt.startswith("https://line-scdn.net"):
+                    st.image(msg_txt, width=120)
+                else:
+                    st.write(msg_txt)
 
     st.markdown("##### 👩‍🎨 指派設計師")
     designer_keys = [k for k, v in user_options.items() if v["role"] == "designer"]
@@ -447,7 +453,10 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
             if m.get("sender_type") == "client":
                 with st.chat_message("user", avatar="👤"):
                     st.markdown(f"{client_name} {time_str}")
-                    st.write(text_content)
+                    if text_content.startswith("https://line-scdn.net"):
+                        st.image(text_content, width=120)
+                    else:
+                        st.write(text_content)
             else:
                 with st.chat_message("assistant", avatar="👩‍🎨"):
                     st.markdown(f"{staff_name} (愛沐客服) {time_str}")
@@ -463,7 +472,9 @@ def render_contact_list(contacts_list: list):
         for c in contacts_list:
             is_active = c["line_user_id"] == st.session_state.active_chat_line_id
             preview = c.get("last_message") or "（尚無對話紀錄）"
-            if len(preview) > 16:
+            if preview.startswith("https://line-scdn.net"):
+                preview = "[貼圖]"
+            elif len(preview) > 16:
                 preview = preview[:16] + "..."
 
             btn_label = (
