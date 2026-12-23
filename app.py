@@ -239,7 +239,7 @@ async def mock_fastapi_webhook_backend(payload: dict):
 # ==========================================
 def render_sidebar(user_options: dict):
     with st.sidebar:
-        st.header("🏢 SaaS 多租戶隔離切換")
+        st.header("🏢 用戶隔離切換")
         st.session_state.mock_tenant = st.selectbox(
             "請選擇當前登入企業（租戶）：",
             TENANTS,
