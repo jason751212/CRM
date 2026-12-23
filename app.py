@@ -6,6 +6,7 @@ import streamlit as st
 from supabase import Client, create_client
 import json
 import urllib.request
+import urllib.error
 
 st.set_page_config(layout="wide", page_title="Amour CRM 企業管理系統")
 
@@ -76,9 +77,11 @@ def fetch_designer_contacts(current_user: dict) -> list:
 
 def push_line_text_message(line_user_id: str, text: str) -> tuple[bool, str]:
     """呼叫 LINE Messaging API Push 接口，將客服訊息真正送到客戶手機"""
+    print(f"🚀 準備推播給 {line_user_id}: {text}", flush=True)
     if not line_user_id.startswith("U"):
         return True, "模擬測試帳號（僅寫入資料庫）"
     if not LINE_ACCESS_TOKEN:
+        print("❌ 缺少 LINE_CHANNEL_ACCESS_TOKEN", flush=True)
         return False, "尚未在 Secrets 設定 LINE_CHANNEL_ACCESS_TOKEN"
 
     url = "https://line.me"
@@ -94,9 +97,16 @@ def push_line_text_message(line_user_id: str, text: str) -> tuple[bool, str]:
     try:
         req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=10) as resp:
+            print(f"✅ LINE Push 成功: {resp.status}", flush=True)
             return (resp.status == 200), "已同步發送至客戶 LINE"
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        print(f"❌ LINE API 拒絕 ({e.code}): {err_body}", flush=True)
+        return False, f"LINE API 錯誤 ({e.code}): {err_body}"
     except Exception as e:
+        print(f"❌ LINE 推播連線異常: {e}", flush=True)
         return False, f"LINE 推播失敗: {e}"
+
 
 # ==========================================
 # 📥 4. 模擬 FastAPI 非同步去重中樞
@@ -570,15 +580,13 @@ def render_chat_input(target_line_id: str, selected_chat_name: str):
         try:
             insert_message(f"msg_reply_{random.randint(10000, 99999)}", target_line_id, "staff", staff_reply)
             ok, info = push_line_text_message(target_line_id, staff_reply)
-            if ok:
-                st.toast(info, icon="📤")
-            else:
+            if not ok:
                 st.error(info)
-            st.rerun()
+            else:
+                st.toast(info, icon="📤")
+                st.rerun()
         except Exception as e:
             st.error(f"發送失敗: {e}")
-
-
 
 def render_upload_tool(target_line_id: str):
     uploaded_img = st.file_uploader(
