@@ -179,7 +179,7 @@ def fetch_contact_map() -> dict:
 
 def fetch_designer_contacts(current_user: dict) -> list:
     base = supabase.table("v_designer_contacts").select("*").order("created_at", desc=True)
-    if current_user["role"] == "admin":
+    if current_user["role"] in ("admin", "developer"):
         return base.limit(30).execute().data
     return base.eq("assigned_designer_id", current_user["id"]).limit(30).execute().data
 
@@ -825,7 +825,7 @@ def render_admin_dashboard():
 
 
 # ==========================================
-# 🚀 11. 主流程
+# 🚀 11. 主流程（三層權限動態分頁控制）
 # ==========================================
 if "mock_tenant" not in st.session_state:
     st.session_state.mock_tenant = "愛沐家居"
@@ -849,31 +849,40 @@ if st.session_state.mock_tenant == "他牌系統家具":
         "（愛沐家居）的客戶與對話資料已受底層保護，完全不顯示。"
         "請將左側切換回「愛沐家居」以操作內部系統。"
     )
+elif not current_user:
+    st.warning("⚠️ 請先在左側邊欄選擇登入者身分。")
 else:
     contact_map = fetch_contact_map()
+    role = current_user.get("role", "designer")
 
-    # D 區僅限主管（admin）可見，其他身分不會出現此分頁
-    is_admin = bool(current_user and current_user["role"] == "admin")
+    # 依照角色動態組裝可存取的分頁清單：(分頁標題, 對應執行函式)
+    allowed_tabs = []
 
-    tab_labels = [
-        "📥 A 區：新客首期 Webhook 派工",
-        "💬 B 區：熟客追加新對話 (自動分流測試)",
-        "📱 C 區：LINE 企業客服工作台",
-        "🔌 Ragic 外部 CRM 唯讀連接器",
-    ]
-    if is_admin:
-        tab_labels.append("📊 D 區：廣告歸因與設計師 KPI 儀表板")
+    if role == "developer":
+        # 開發者：全區可見（A、B、C、Ragic、D）
+        allowed_tabs = [
+            ("📥 A 區：新客首期 Webhook 派工", lambda: render_tab_assign(current_user, user_options)),
+            ("💬 B 區：熟客追加新對話 (自動分流測試)", lambda: render_tab_autoroute(contact_map)),
+            ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
+            ("🔌 Ragic 外部 CRM 唯讀連接器", lambda: render_tab_ragic(contact_map)),
+            ("📊 D 區：廣告歸因與設計師 KPI 儀表板", render_admin_dashboard),
+        ]
+    elif role == "admin":
+        # BOSS：僅見 A、C、D 區（隱藏測試用的 B 區與 Ragic 連接器）
+        allowed_tabs = [
+            ("📥 A 區：新客首期 Webhook 派工", lambda: render_tab_assign(current_user, user_options)),
+            ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
+            ("📊 D 區：廣告歸因與設計師 KPI 儀表板", render_admin_dashboard),
+        ]
+    else:
+        # 設計師 (designer)：僅見 C 區（專注與客戶溝通）
+        allowed_tabs = [
+            ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
+        ]
 
-    tabs = st.tabs(tab_labels)
+    # 動態生成分頁並執行對應畫面
+    tabs = st.tabs([title for title, _ in allowed_tabs])
+    for tab, (_, render_fn) in zip(tabs, allowed_tabs):
+        with tab:
+            render_fn()
 
-    with tabs[0]:
-        render_tab_assign(current_user, user_options)
-    with tabs[1]:
-        render_tab_autoroute(contact_map)
-    with tabs[3]:
-        render_tab_ragic(contact_map)
-    with tabs[2]:
-        render_tab_workspace(current_user)
-    if is_admin:
-        with tabs[4]:
-            render_admin_dashboard()
