@@ -18,7 +18,7 @@ configuration = Configuration(access_token=channel_access_token)
 handler = WebhookHandler(channel_secret)
 supabase: Client = create_client(supabase_url, supabase_key) if supabase_url and supabase_key else None
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def health_check():
     return {"status": "ok"}
 
@@ -38,6 +38,7 @@ async def webhook(request: Request):
 def handle_message(event):
     user_id = event.source.user_id
     user_text = event.message.text
+    msg_id = event.message.id
 
     with ApiClient(configuration) as api_client:
         line_bot_api = MessagingApi(api_client)
@@ -52,20 +53,21 @@ def handle_message(event):
         # 2. 將客戶資料與訊息寫入 Supabase
         if supabase:
             try:
-                # 寫入或更新客戶名單 (帶入必填的 name 欄位)
+                # 寫入或更新客戶名單
                 supabase.table("contacts").upsert({
                     "line_user_id": user_id,
                     "name": display_name,
                     "status": "new"
                 }, on_conflict="line_user_id").execute()
 
-                # 寫入對話訊息
+                # 寫入對話訊息（完全對應你的 messages 資料表欄位）
                 supabase.table("messages").insert({
+                    "line_message_id": msg_id,
                     "line_user_id": user_id,
-                    "sender": "user",
-                    "content": user_text
+                    "sender_type": "user",
+                    "message_text": user_text
                 }).execute()
-                print(f"✅ 成功寫入 Supabase: {display_name} ({user_id}) -> {user_text}", flush=True)
+                print(f"✅ 成功寫入 Supabase: {display_name} -> {user_text}", flush=True)
             except Exception as e:
                 print(f"❌ Supabase 寫入失敗: {e}", flush=True)
 
