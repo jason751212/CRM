@@ -4,6 +4,8 @@ import uuid
 import pandas as pd
 import streamlit as st
 from supabase import Client, create_client
+import json
+import urllib.request
 
 st.set_page_config(layout="wide", page_title="Amour CRM 企業管理系統")
 
@@ -18,7 +20,10 @@ except Exception:
     SUPABASE_KEY = "sb_publishable_hPrkBJqWGR-3xiU3LhbZrQ_tQLUCp1u"
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-
+try:
+    LINE_ACCESS_TOKEN = st.secrets["8VkEQcfb7mqeC2h7u1VF1SgWxGm/DYYVr4lLvOmtUFmKtK8XJDdDiZ3aq+84/sKSwGAWyxizSb5lPLNCCVPSvdYBqIloo+rbtxubpGMY8gmS5Fo1LM2bkHbpN2G0LCDV3M5shc6S9VSiKmyFCuA/xAdB04t89/1O/w1cDnyilFU="]
+except Exception:
+    LINE_ACCESS_TOKEN = ""
 # ==========================================
 # ⚙️ 2. 常數設定
 # ==========================================
@@ -69,6 +74,29 @@ def fetch_designer_contacts(current_user: dict) -> list:
         return base.limit(30).execute().data
     return base.eq("assigned_designer_id", current_user["id"]).limit(30).execute().data
 
+def push_line_text_message(line_user_id: str, text: str) -> tuple[bool, str]:
+    """呼叫 LINE Messaging API Push 接口，將客服訊息真正送到客戶手機"""
+    if not line_user_id.startswith("U"):
+        return True, "模擬測試帳號（僅寫入資料庫）"
+    if not LINE_ACCESS_TOKEN:
+        return False, "尚未在 Secrets 設定 LINE_CHANNEL_ACCESS_TOKEN"
+
+    url = "https://line.me"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {LINE_ACCESS_TOKEN}",
+    }
+    payload = json.dumps({
+        "to": line_user_id,
+        "messages": [{"type": "text", "text": text}],
+    }).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return (resp.status == 200), "已同步發送至客戶 LINE"
+    except Exception as e:
+        return False, f"LINE 推播失敗: {e}"
 
 # ==========================================
 # 📥 4. 模擬 FastAPI 非同步去重中樞
@@ -526,7 +554,30 @@ def render_quick_tools(target_line_id: str):
 
         if quick_msg:
             insert_message(f"msg_quick_{random.randint(10000, 99999)}", target_line_id, "staff", quick_msg)
+            ok, info = push_line_text_message(target_line_id, quick_msg)
+            if ok:
+                st.toast(info, icon="📤")
+            else:
+                st.error(info)
             st.rerun()
+
+
+def render_chat_input(target_line_id: str, selected_chat_name: str):
+    if staff_reply := st.chat_input(
+        f"傳送訊息給 {selected_chat_name}（按 Enter 發送）...",
+        key=f"tabc_input_{target_line_id}",
+    ):
+        try:
+            insert_message(f"msg_reply_{random.randint(10000, 99999)}", target_line_id, "staff", staff_reply)
+            ok, info = push_line_text_message(target_line_id, staff_reply)
+            if ok:
+                st.toast(info, icon="📤")
+            else:
+                st.error(info)
+            st.rerun()
+        except Exception as e:
+            st.error(f"發送失敗: {e}")
+
 
 
 def render_upload_tool(target_line_id: str):
@@ -544,19 +595,6 @@ def render_upload_tool(target_line_id: str):
         )
         st.toast("圖片已發送！", icon="🖼️")
         st.rerun()
-
-
-def render_chat_input(target_line_id: str, selected_chat_name: str):
-    if staff_reply := st.chat_input(
-        f"傳送訊息給 {selected_chat_name}（按 Enter 發送）...",
-        key=f"tabc_input_{target_line_id}",
-    ):
-        try:
-            insert_message(f"msg_reply_{random.randint(10000, 99999)}", target_line_id, "staff", staff_reply)
-            # 🚀 未來在此處插入呼叫 LINE Messaging API Push 的真實發送 Function
-            st.rerun()
-        except Exception as e:
-            st.error(f"發送失敗: {e}")
 
 
 def render_chat_panel(active_contact: dict, current_user: dict):
