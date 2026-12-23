@@ -84,7 +84,7 @@ def push_line_text_message(line_user_id: str, text: str) -> tuple[bool, str]:
         print("❌ 缺少 LINE_CHANNEL_ACCESS_TOKEN", flush=True)
         return False, "尚未在 Secrets 設定 LINE_CHANNEL_ACCESS_TOKEN"
 
-    url = "https:///api.line.me/v2/bot/message/push"
+    url = "https://" + "api.line.me" + "/v2/bot/message/push"
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {LINE_ACCESS_TOKEN}",
