@@ -175,12 +175,18 @@ SAMPLE_STATS = [
     {"ad_source": "自然流量", "case_status": "初次洽談", "designer_name": "小美"},
 ]
 QUICK_STICKERS = [
-    {"label": "👋 嗨/打招呼", "package_id": "446", "sticker_id": "1988"},
-    {"label": "🙏 感謝/鞠躬", "package_id": "446", "sticker_id": "1989"},
-    {"label": "👌 收到/OK", "package_id": "446", "sticker_id": "1990"},
-    {"label": "😊 開心/比讚", "package_id": "446", "sticker_id": "1991"},
-    {"label": "🎉 慶祝/太棒了", "package_id": "446", "sticker_id": "1992"},
-    {"label": "🫡 沒問題", "package_id": "789", "sticker_id": "10855"},
+    {"package_id": "446", "sticker_id": "1988"},  # 打招呼
+    {"package_id": "446", "sticker_id": "1989"},  # 鞠躬感謝
+    {"package_id": "446", "sticker_id": "1990"},  # OK 手勢
+    {"package_id": "446", "sticker_id": "1991"},  # 開心比讚
+    {"package_id": "446", "sticker_id": "1992"},  # 慶祝太棒了
+    {"package_id": "446", "sticker_id": "1993"},  # 鼓掌喝采
+    {"package_id": "446", "sticker_id": "1994"},  # 微笑點頭
+    {"package_id": "446", "sticker_id": "1995"},  # 害羞臉紅
+    {"package_id": "446", "sticker_id": "2001"},  # 思考中
+    {"package_id": "789", "sticker_id": "10855"}, # 敬禮收到
+    {"package_id": "789", "sticker_id": "10856"}, # 開心飛舞
+    {"package_id": "789", "sticker_id": "10858"}, # 加油打氣
 ]
 
 # ==========================================
@@ -885,21 +891,23 @@ def render_quick_tools(target_line_id: str):
 
         # --- 區塊 2：常用 LINE 貼圖一鍵發送 ---
         st.caption("🐻 常用客服貼圖（點擊直接發送）")
-        sticker_cols = st.columns(len(QUICK_STICKERS))
-        for idx, stk in enumerate(QUICK_STICKERS):
-            stk_img_url = "https://" + "stickershop.line-scdn.net" + f"/stickershop/v1/sticker/{stk['sticker_id']}/android/sticker.png"
-            with sticker_cols[idx]:
-                st.image(stk_img_url, width=65)
-                if st.button(stk["label"], key=f"tabc_stk_{stk['sticker_id']}_{target_line_id}", use_container_width=True):
-                    insert_message(f"msg_stk_{random.randint(10000, 99999)}", target_line_id, "staff", stk_img_url)
-                    supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
-                    ok, info = push_line_sticker_message(target_line_id, stk["package_id"], stk["sticker_id"])
-                    if ok:
-                        st.toast(info, icon="🐻")
-                    else:
-                        st.error(info)
-                    st.rerun()
-
+        cols_per_row = 6
+        for row_start in range(0, len(QUICK_STICKERS), cols_per_row):
+            row_stickers = QUICK_STICKERS[row_start : row_start + cols_per_row]
+            sticker_cols = st.columns(cols_per_row)
+            for idx, stk in enumerate(row_stickers):
+                stk_img_url = "https://" + "stickershop.line-scdn.net" + f"/stickershop/v1/sticker/{stk['sticker_id']}/android/sticker.png"
+                with sticker_cols[idx]:
+                    st.image(stk_img_url, width=60)
+                    if st.button("📤", key=f"tabc_stk_{stk['sticker_id']}_{target_line_id}", use_container_width=True, help="點擊發送此貼圖"):
+                        insert_message(f"msg_stk_{random.randint(10000, 99999)}", target_line_id, "staff", stk_img_url)
+                        supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
+                        ok, info = push_line_sticker_message(target_line_id, stk["package_id"], stk["sticker_id"])
+                        if ok:
+                            st.toast(info, icon="🐻")
+                        else:
+                            st.error(info)
+                        st.rerun()
         st.divider()
 
         # --- 區塊 3：上傳平面圖 / 3D 渲染圖 ---
