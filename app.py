@@ -269,10 +269,7 @@ async def mock_fastapi_webhook_backend(payload: dict):
 def render_sidebar(user_options: dict):
     with st.sidebar:
         st.header("🏢 企業租戶")
-        st.session_state.mock_tenant = st.selectbox(
-            "當前登入企業：",
-            TENANTS,
-        )
+        st.session_state.mock_tenant = st.selectbox("當前登入企業：", TENANTS)
 
         st.markdown("---")
         st.header("🔐 員工系統登入")
@@ -281,41 +278,81 @@ def render_sidebar(user_options: dict):
             st.warning("請先在 Supabase 寫入使用者資料")
             return None
 
-        # 讀取 Secrets 中設定的密碼表（若未設定則給空字典防呆）
-        try:
-            password_map = dict(st.secrets.get("user_passwords", {}))
-        except Exception:
-            password_map = {}
-
-        # 若尚未登入，顯示帳號選擇與密碼輸入框
+        # 1. 未登入狀態：比對 Supabase users 資料表的 password 欄位
         if "authenticated_user" not in st.session_state or not st.session_state.authenticated_user:
             login_name = st.selectbox("選擇員工帳號：", list(user_options.keys()), key="login_user_select")
             login_pwd = st.text_input("請輸入通行密碼：", type="password", key="login_pwd_input")
 
             if st.button("🔑 登入系統", type="primary", use_container_width=True):
-                expected_pwd = password_map.get(login_name)
-                if not expected_pwd:
-                    st.error("⚠️ 系統尚未設定此帳號的通行密碼，請聯繫管理員。")
-                elif login_pwd == expected_pwd:
-                    st.session_state.authenticated_user = user_options[login_name]
+                target_user = user_options.get(login_name, {})
+                expected_pwd = target_user.get("password", "")
+                if login_pwd and login_pwd == expected_pwd:
+                    st.session_state.authenticated_user = target_user
                     st.toast(f"歡迎回來，{login_name}！", icon="🎉")
                     st.rerun()
                 else:
                     st.error("❌ 密碼錯誤，請重新輸入。")
             return None
 
-        # 已登入狀態：顯示目前身分並鎖定，提供登出按鈕
+        # 2. 已登入狀態
         current_user = st.session_state.authenticated_user
         st.success(
             f"✅ 已登入：{current_user['name']}\n\n"
             f"🛡️ 權限級別：{current_user['role'].upper()}"
         )
+
+        # 👇 所有員工皆可自行修改密碼
+        with st.expander("🔑 修改個人密碼", expanded=False):
+            new_pwd = st.text_input("輸入新密碼", type="password", key="self_new_pwd")
+            confirm_pwd = st.text_input("再次確認新密碼", type="password", key="self_confirm_pwd")
+            if st.button("儲存新密碼", use_container_width=True, key="btn_save_self_pwd"):
+                if len(new_pwd) < 4:
+                    st.error("密碼長度至少需 4 碼")
+                elif new_pwd != confirm_pwd:
+                    st.error("兩次輸入的密碼不一致")
+                else:
+                    supabase.table("users").update({"password": new_pwd}).eq("id", current_user["id"]).execute()
+                    st.session_state.authenticated_user["password"] = new_pwd
+                    st.toast("✅ 密碼已更新！下次請使用新密碼登入", icon="🔐")
+
+        # 👇 僅 BOSS (admin) 或開發者可直接在網頁新增員工或重置密碼
+        if current_user.get("role") in ("admin", "developer"):
+            with st.expander("👥 員工帳號管理 (BOSS專用)", expanded=False):
+                tab_add, tab_reset = st.tabs(["➕ 新增員工", "🔄 重置密碼"])
+                with tab_add:
+                    emp_name = st.text_input("新員工姓名", key="adm_new_emp_name")
+                    emp_role = st.selectbox("角色權限", ["designer", "admin"], key="adm_new_emp_role")
+                    emp_pwd = st.text_input("初始密碼", value="1234", key="adm_new_emp_pwd")
+                    if st.button("建立帳號", use_container_width=True, key="btn_adm_add_emp"):
+                        if not emp_name.strip():
+                            st.error("請輸入員工姓名")
+                        elif emp_name.strip() in user_options:
+                            st.error("此姓名已存在")
+                        else:
+                            supabase.table("users").insert({
+                                "name": emp_name.strip(),
+                                "role": emp_role,
+                                "password": emp_pwd
+                            }).execute()
+                            st.toast(f"已建立員工帳號：{emp_name.strip()}", icon="🎉")
+                            st.rerun()
+
+                with tab_reset:
+                    reset_target = st.selectbox("選擇員工", list(user_options.keys()), key="adm_reset_target")
+                    reset_pwd = st.text_input("設定新密碼", value="1234", key="adm_reset_pwd")
+                    if st.button("確認重置", use_container_width=True, key="btn_adm_reset_pwd"):
+                        supabase.table("users").update({"password": reset_pwd}).eq("name", reset_target).execute()
+                        st.toast(f"已將【{reset_target}】密碼重置為 {reset_pwd}", icon="🔄")
+                        st.rerun()
+
+        st.markdown("---")
         if st.button("🚪 登出 / 切換帳號", use_container_width=True):
             st.session_state.authenticated_user = None
             st.session_state.active_chat_line_id = None
             st.rerun()
 
         return current_user
+
 # ==========================================
 # 📋 6. 分頁 A：新客進件總表 + 主管指派 (限主管)
 # ==========================================
