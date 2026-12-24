@@ -824,7 +824,9 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
 
 
 def render_contact_list(contacts_list: list):
-    st.markdown("#### 📇 客戶對話列表")
+    # 👇 用 span 精準指定字體大小（例如 17px，想更大改 19px，想更小改 15px）
+    st.markdown("<div style='font-size: 15px; font-weight: 700; color: #334155; margin-bottom: 6px;'>📇 客戶對話列表</div>", unsafe_allow_html=True)
+
     filtered_list = filter_contacts_by_tags(contacts_list)
 
     # 👇 強制把「有未讀紅點」的客戶排在最上方，其次才依最新訊息時間排序
@@ -1014,7 +1016,11 @@ def render_chat_panel(active_contact: dict, current_user: dict):
 
     header_c1, header_c2 = st.columns([2, 1])
     with header_c1:
-        st.markdown(f"#### 📱 {selected_chat_name}")
+        # 👇 調整這裡的 font-size（例如 20px，想更大改 22px，想小巧改 18px）
+        st.markdown(
+            f"<div style='font-size: 15px; font-weight: 700; color: #1E293B; margin-bottom: 2px;'>📱 {selected_chat_name}</div>",
+            unsafe_allow_html=True,
+        )
         st.caption(
             f"🎯 來源：{active_contact.get('ad_source', '未知')} ｜ "
             f"👩‍🎨 負責：{active_contact.get('designer_name', '未指派')}"
