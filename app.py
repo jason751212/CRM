@@ -790,11 +790,7 @@ def render_tab_workspace(current_user):
         st.warning("⚠️ 請先在左側邊欄選擇登入者身分。")
         return
 
-    limit_count = 30 if current_user["role"] == "admin" else 10
-    st.subheader(
-        f"💬 LINE 企業客服工作台 ── 【{st.session_state.mock_tenant}】"
-        f" ❯ 登入視角：{current_user['name']} (顯示上限 {limit_count} 筆)"
-    )
+    # 🗑️ 已移除原本占版面的 limit_count 與 st.subheader(...)
 
     try:
         contacts_list = fetch_designer_contacts(current_user)
