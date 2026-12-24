@@ -88,16 +88,17 @@ def handle_sticker_message(event):
 # 在 main.py 收到客戶訊息後呼叫此函式
 def mark_contact_unread(supabase_client, line_user_id: str):
     """客戶傳來新訊息時，未讀數 +1 並更新最新訊息時間"""
+# 在 main.py 收到客戶訊息、寫入 messages 資料表之後加入這段：
     try:
-        res = supabase_client.table("contacts").select("unread_count").eq("line_user_id", line_user_id).execute()
+        res = supabase.table("contacts").select("unread_count").eq("line_user_id", user_id).execute()
         current_unread = (res.data[0].get("unread_count") or 0) if res.data else 0
-        
-        supabase_client.table("contacts").update({
+        supabase.table("contacts").update({
             "unread_count": current_unread + 1,
             "last_message_at": "now()"
-        }).eq("line_user_id", line_user_id).execute()
+        }).eq("line_user_id", user_id).execute()
     except Exception as e:
-        print(f"更新未讀狀態失敗 ({line_user_id}): {e}")
+        print(f"更新未讀狀態失敗: {e}", flush=True)
+
 
 # --- 1. 定義關鍵字與自動貼標規則（可隨時擴充） ---
 AUTO_TAG_RULES = {
