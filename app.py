@@ -568,7 +568,46 @@ def render_tab_ragic(contact_map: dict):
     }])
     st.dataframe(ragic_mock_data, use_container_width=True, hide_index=True)
 
+PRESET_TAGS = [
+    "北歐風", "現代風", "侘寂風", "工業風",
+    "老屋翻新", "新成屋裝潢", "預售屋客變", "商業空間",
+    "系統櫃需求", "局部裝修", "高預算VIP", "急件"
+]
 
+def render_contact_tag_editor(contact: dict):
+    """渲染於 C 區客戶詳情面板中"""
+    current_tags = contact.get("tags") or []
+    all_options = sorted(list(set(PRESET_TAGS + current_tags)))
+    
+    selected_tags = st.multiselect(
+        "🏷️ 客戶標籤（點選或輸入按 Enter 新增）",
+        options=all_options,
+        default=current_tags,
+        accept_new_options=True,
+        key=f"tags_edit_{contact['line_user_id']}",
+        placeholder="🏷️ 選擇或輸入客戶標籤（如：北歐風、老屋翻新）..."
+    )
+    
+    if set(selected_tags) != set(current_tags):
+        supabase.table("contacts").update({"tags": selected_tags}).eq("line_user_id", contact["line_user_id"]).execute()
+        st.toast("✅ 客戶標籤已更新", icon="🏷️")
+        st.rerun()
+
+def filter_contacts_by_tags(contacts_list: list) -> list:
+    """放置於名單列表上方，回傳篩選後的客戶資料"""
+    existing_tags = sorted(list({tag for c in contacts_list for tag in (c.get("tags") or [])}))
+    if not existing_tags:
+        return contacts_list
+        
+    filter_tags = st.multiselect(
+        "🔍 依標籤篩選",
+        options=existing_tags,
+        placeholder="依標籤篩選客戶...",
+        label_visibility="collapsed"
+    )
+    if not filter_tags:
+        return contacts_list
+    return [c for c in contacts_list if any(t in (c.get("tags") or []) for t in filter_tags)]
 # ==========================================
 # 📱 9. 分頁 C：LINE 企業客服工作台
 # ==========================================
@@ -614,8 +653,15 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
 
 def render_contact_list(contacts_list: list):
     st.markdown("#### 📇 客戶對話列表")
+    # 👇 加入標籤篩選器
+    filtered_list = filter_contacts_by_tags(contacts_list)
+    
     with st.container(height=320, border=True):
-        for c in contacts_list:
+        if not filtered_list:
+            st.info("沒有符合所選標籤的客戶。")
+            return
+            
+        for c in filtered_list:
             is_active = c["line_user_id"] == st.session_state.active_chat_line_id
             preview = c.get("last_message") or "（尚無對話紀錄）"
             if "stickershop.line-scdn.net" in preview:
@@ -623,8 +669,12 @@ def render_contact_list(contacts_list: list):
             elif len(preview) > 16:
                 preview = preview[:16] + "..."
 
+            # 👇 組合標籤顯示字串
+            tags = c.get("tags") or []
+            tags_str = f" ｜ 🏷️ {'・'.join(tags)}" if tags else ""
+
             btn_label = (
-                f"{'🟢 ' if is_active else '👤 '}{c['contact_name']} ｜ {c['case_status']}\n"
+                f"{'🟢 ' if is_active else '👤 '}{c['contact_name']} ｜ {c['case_status']}{tags_str}\n"
                 f"💬 {preview}"
             )
             if st.button(
@@ -727,11 +777,13 @@ def render_chat_panel(active_contact: dict, current_user: dict):
     with header_c2:
         render_status_selector(active_contact, target_line_id, selected_chat_name)
 
+    # 👇 新增這行：在對話框正上方顯示標籤編輯器！
+    render_contact_tag_editor(active_contact)
+
     render_tabc_chat_stream(target_line_id, selected_chat_name, current_user["name"])
     render_quick_tools(target_line_id)
     render_upload_tool(target_line_id)
     render_chat_input(target_line_id, selected_chat_name)
-
 
 def render_tab_workspace(current_user):
     if not current_user:
@@ -885,60 +937,3 @@ else:
     for tab, (_, render_fn) in zip(tabs, allowed_tabs):
         with tab:
             render_fn()
-
-# 預設常用標籤庫（設計師可直接點選，也能自行輸入新標籤）
-PRESET_TAGS = [
-    "北歐風", "現代風", "侘寂風", "工業風",
-    "老屋翻新", "新成屋裝潢", "預售屋客變", "商業空間",
-    "系統櫃需求", "局部裝修", "高預算VIP", "急件"
-]
-
-# ==========================================
-# 模組 A：C 區客服工作台 - 客戶標籤編輯器
-# ==========================================
-def render_contact_tag_editor(supabase, contact: dict):
-    """渲染於 C 區客戶詳情面板中"""
-    st.markdown("#### 🏷️ 客戶標籤")
-    current_tags = contact.get("tags") or []
-    
-    # 合併預設標籤與該客戶已有的自訂標籤，避免選項遺失
-    all_options = sorted(list(set(PRESET_TAGS + current_tags)))
-    
-    selected_tags = st.multiselect(
-        "選擇或輸入標籤",
-        options=all_options,
-        default=current_tags,
-        accept_new_options=True,  # Streamlit 支援直接輸入並按 Enter 新增自訂標籤
-        key=f"tags_edit_{contact['line_user_id']}",
-        label_visibility="collapsed"
-    )
-    
-    # 偵測標籤是否有變動，若有則自動儲存至 Supabase
-    if set(selected_tags) != set(current_tags):
-        supabase.table("contacts").update({"tags": selected_tags}).eq("line_user_id", contact["line_user_id"]).execute()
-        st.toast("✅ 客戶標籤已更新", icon="🏷️")
-        st.rerun()
-
-# ==========================================
-# 模組 B：名單與儀表板 - 標籤分眾篩選器
-# ==========================================
-def filter_contacts_by_tags(contacts_list: list) -> list:
-    """放置於名單列表上方，回傳篩選後的客戶資料"""
-    # 收集目前所有客戶出現過的標籤
-    existing_tags = sorted(list({tag for c in contacts_list for tag in (c.get("tags") or [])}))
-    
-    filter_tags = st.multiselect(
-        "🔍 依標籤篩選客戶（符合任一標籤即顯示）",
-        options=existing_tags,
-        placeholder="選擇標籤進行分眾篩選..."
-    )
-    
-    if not filter_tags:
-        return contacts_list
-        
-    # 篩選出包含任一所選標籤的客戶
-    return [
-        c for c in contacts_list 
-        if any(t in (c.get("tags") or []) for t in filter_tags)
-    ]
-
