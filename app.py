@@ -174,7 +174,14 @@ SAMPLE_STATS = [
     {"ad_source": "門市實體QR_Code", "case_status": "初次洽談", "designer_name": "小美"},
     {"ad_source": "自然流量", "case_status": "初次洽談", "designer_name": "小美"},
 ]
-
+QUICK_STICKERS = [
+    {"label": "👋 嗨/打招呼", "package_id": "446", "sticker_id": "1988"},
+    {"label": "🙏 感謝/鞠躬", "package_id": "446", "sticker_id": "1989"},
+    {"label": "👌 收到/OK", "package_id": "446", "sticker_id": "1990"},
+    {"label": "😊 開心/比讚", "package_id": "446", "sticker_id": "1991"},
+    {"label": "🎉 慶祝/太棒了", "package_id": "446", "sticker_id": "1992"},
+    {"label": "🫡 沒問題", "package_id": "789", "sticker_id": "10855"},
+]
 
 # ==========================================
 # 🗄️ 3. 資料存取層
@@ -243,6 +250,36 @@ def push_line_text_message(line_user_id: str, text: str) -> tuple[bool, str]:
     except Exception as e:
         print(f"❌ LINE 推播連線異常: {e}", flush=True)
         return False, f"LINE 推播失敗: {e}"
+def push_line_sticker_message(line_user_id: str, package_id: str, sticker_id: str) -> tuple[bool, str]:
+    """呼叫 LINE Messaging API Push 接口，傳送真正的 LINE 官方貼圖給客戶"""
+    if not line_user_id.startswith("U"):
+        return True, "模擬測試帳號（貼圖已寫入資料庫）"
+    if not LINE_ACCESS_TOKEN:
+        return False, "尚未在 Secrets 設定 LINE_CHANNEL_ACCESS_TOKEN"
+
+    url = "https://" + "api.line.me" + "/v2/bot/message/push"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {LINE_ACCESS_TOKEN}",
+    }
+    payload = json.dumps({
+        "to": line_user_id,
+        "messages": [{
+            "type": "sticker",
+            "packageId": str(package_id),
+            "stickerId": str(sticker_id)
+        }],
+    }).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return (resp.status == 200), "已發送 LINE 貼圖給客戶"
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        return False, f"LINE 貼圖發送失敗 ({e.code}): {err_body}"
+    except Exception as e:
+        return False, f"LINE 推播連線異常: {e}"
 
 
 # ==========================================
@@ -741,7 +778,9 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
             else:
                 with st.chat_message("assistant", avatar="👩‍🎨"):
                     st.markdown(f"{staff_name} (愛沐客服) {time_str}")
-                    if text_content.startswith("[圖片傳送] "):
+                    if "stickershop.line-scdn.net" in text_content:
+                        st.image(text_content, width=120)
+                    elif text_content.startswith("[圖片傳送] "):
                         st.info(f"🖼️ 已發送設計圖檔：{text_content.replace('[圖片傳送] ', '')}")
                     else:
                         st.write(text_content)
@@ -817,7 +856,9 @@ def render_status_selector(active_contact: dict, target_line_id: str, selected_c
 
 
 def render_quick_tools(target_line_id: str):
-    with st.expander("⚡ 快捷金句與傳送設計圖工具", expanded=False):
+    with st.expander("⚡ 快捷金句、貼圖與傳送設計圖工具", expanded=False):
+        # --- 區塊 1：快捷文字金句 ---
+        st.caption("💬 快捷金句")
         q1, q2, q3 = st.columns(3)
         quick_msg = None
         with q1:
@@ -842,7 +883,28 @@ def render_quick_tools(target_line_id: str):
 
         st.divider()
 
-        # 👇 將原本的「上傳平面圖 / 3D 渲染圖」整併進工具列內
+        # --- 區塊 2：常用 LINE 貼圖一鍵發送 ---
+        st.caption("🐻 常用客服貼圖（點擊直接發送）")
+        sticker_cols = st.columns(len(QUICK_STICKERS))
+        for idx, stk in enumerate(QUICK_STICKERS):
+            stk_img_url = f"https://line-scdn.net{stk['sticker_id']}/android/sticker.png"
+            with sticker_cols[idx]:
+                st.image(stk_img_url, width=65)
+                if st.button(stk["label"], key=f"tabc_stk_{stk['sticker_id']}_{target_line_id}", use_container_width=True):
+                    # 1. 前台資料庫存入圖片網址，確保工作台畫面顯示為圖片而非網址文字
+                    insert_message(f"msg_stk_{random.randint(10000, 99999)}", target_line_id, "staff", stk_img_url)
+                    supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
+                    # 2. 呼叫 LINE Sticker API 發送真正的貼圖給客戶
+                    ok, info = push_line_sticker_message(target_line_id, stk["package_id"], stk["sticker_id"])
+                    if ok:
+                        st.toast(info, icon="🐻")
+                    else:
+                        st.error(info)
+                    st.rerun()
+
+        st.divider()
+
+        # --- 區塊 3：上傳平面圖 / 3D 渲染圖 ---
         uploaded_img = st.file_uploader(
             "📐 上傳平面圖 / 3D 渲染圖傳送給客戶",
             type=["png", "jpg", "jpeg"],
@@ -858,6 +920,7 @@ def render_quick_tools(target_line_id: str):
             supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
             st.toast("圖片已發送！", icon="🖼️")
             st.rerun()
+
 
 def render_chat_input(target_line_id: str, selected_chat_name: str):
     if staff_reply := st.chat_input(
