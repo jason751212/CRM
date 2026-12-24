@@ -19,12 +19,21 @@ st.set_page_config(
 # ==========================================
 st.markdown("""
 <style>
-    /* 隱藏右上角 GitHub 圖示、Deploy 按鈕與工具列（保留左側邊欄展開按鈕） */
-    [data-testid="stToolbar"] {
-        visibility: hidden !important;
+    /* 1. 精準隱藏右上角 GitHub 圖示、Deploy 與功能選單（不影響左上角側邊欄展開鈕） */
+    [data-testid="stAppDeployButton"],
+    [data-testid="stMainMenu"],
+    [data-testid="stToolbarActions"] {
         display: none !important;
     }
-    /* 隱藏右下角 Hosted with Streamlit 浮水印 */
+
+    /* 2. 確保左上角側邊欄展開按鈕永遠顯示且可點擊 */
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {
+        display: flex !important;
+        visibility: visible !important;
+    }
+
+    /* 3. 隱藏右下角 Hosted with Streamlit 浮水印 */
     .viewerBadge_container__r5tak,
     div[class*="viewerBadge"] {
         display: none !important;
