@@ -12,7 +12,7 @@ st.set_page_config(
     layout="wide",
     page_title="Amour CRM 企業管理系統",
     page_icon="🏛️",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",  # 👈 改成 expanded，一進畫面側邊欄就直接打開
 )
 # ==========================================
 # 🎨 企業級響應式視覺與行動端 UX 樣式表
@@ -268,24 +268,54 @@ async def mock_fastapi_webhook_backend(payload: dict):
 # ==========================================
 def render_sidebar(user_options: dict):
     with st.sidebar:
-        st.header("🏢 用戶隔離切換")
+        st.header("🏢 企業租戶")
         st.session_state.mock_tenant = st.selectbox(
-            "請選擇當前登入企業（租戶）：",
+            "當前登入企業：",
             TENANTS,
         )
 
         st.markdown("---")
-        st.header("🔑 模擬員工內部權限")
-        if user_options:
-            selected_username = st.selectbox("請選擇當前登入者身分：", list(user_options.keys()))
-            current_user = user_options[selected_username]
-            st.success(f"當前身分：{current_user['name']} \n\n權限級別：{current_user['role'].upper()}")
-            return current_user
+        st.header("🔐 員工系統登入")
 
-        st.warning("請先在 Supabase 寫入使用者資料")
-        return None
+        if not user_options:
+            st.warning("請先在 Supabase 寫入使用者資料")
+            return None
 
+        # 讀取 Secrets 中設定的密碼表（若未設定則給空字典防呆）
+        try:
+            password_map = dict(st.secrets.get("user_passwords", {}))
+        except Exception:
+            password_map = {}
 
+        # 若尚未登入，顯示帳號選擇與密碼輸入框
+        if "authenticated_user" not in st.session_state or not st.session_state.authenticated_user:
+            login_name = st.selectbox("選擇員工帳號：", list(user_options.keys()), key="login_user_select")
+            login_pwd = st.text_input("請輸入通行密碼：", type="password", key="login_pwd_input")
+
+            if st.button("🔑 登入系統", type="primary", use_container_width=True):
+                expected_pwd = password_map.get(login_name)
+                if not expected_pwd:
+                    st.error("⚠️ 系統尚未設定此帳號的通行密碼，請聯繫管理員。")
+                elif login_pwd == expected_pwd:
+                    st.session_state.authenticated_user = user_options[login_name]
+                    st.toast(f"歡迎回來，{login_name}！", icon="🎉")
+                    st.rerun()
+                else:
+                    st.error("❌ 密碼錯誤，請重新輸入。")
+            return None
+
+        # 已登入狀態：顯示目前身分並鎖定，提供登出按鈕
+        current_user = st.session_state.authenticated_user
+        st.success(
+            f"✅ 已登入：{current_user['name']}\n\n"
+            f"🛡️ 權限級別：{current_user['role'].upper()}"
+        )
+        if st.button("🚪 登出 / 切換帳號", use_container_width=True):
+            st.session_state.authenticated_user = None
+            st.session_state.active_chat_line_id = None
+            st.rerun()
+
+        return current_user
 # ==========================================
 # 📋 6. 分頁 A：新客進件總表 + 主管指派 (限主管)
 # ==========================================
@@ -942,7 +972,7 @@ if st.session_state.mock_tenant == "他牌系統家具":
         "請將左側切換回「愛沐家居」以操作內部系統。"
     )
 elif not current_user:
-    st.warning("⚠️ 請先在左側邊欄選擇登入者身分。")
+    st.info("🔒 **系統已啟用存取保護**：請於左側邊欄選擇您的員工姓名並輸入通行密碼後進入工作台。")
 else:
     contact_map = fetch_contact_map()
     role = current_user.get("role", "designer")
