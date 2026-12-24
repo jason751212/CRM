@@ -86,15 +86,17 @@ def handle_sticker_message(event):
         save_message_to_db(line_bot_api, event.source.user_id, event.message.id, sticker_url)
 # --- 1. 定義關鍵字與自動貼標規則（可隨時擴充） ---
 AUTO_TAG_RULES = {
-    "報價": "詢問報價",
-    "預算": "詢問報價",
-    "丈量": "預約丈量",
-    "看現場": "預約丈量",
     "北歐": "北歐風",
     "現代": "現代風",
+    "侘寂": "侘寂風",
+    "工業風": "工業風",
     "系統櫃": "系統櫃需求",
     "老屋": "老屋翻新",
-    "新成屋": "新成屋裝潢"
+    "中古屋": "老屋翻新",
+    "新成屋": "新成屋裝潢",
+    "預售": "預售屋客變",
+    "商空": "商業空間",
+    "店面": "商業空間"
 }
 
 def apply_auto_tags(supabase_client, line_user_id: str, message_text: str):
