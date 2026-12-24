@@ -624,7 +624,7 @@ def filter_contacts_by_tags(contacts_list: list) -> list:
 @st.fragment(run_every="2s")
 def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
     """局部自動刷新對話氣泡區 (每 2 秒靜默更新)"""
-    with st.container(height=405, border=True):
+    with st.container(height=410, border=True):
         try:
             msgs = (
                 supabase.table("messages")
@@ -672,7 +672,7 @@ def render_contact_list(contacts_list: list):
         reverse=True
     )
 
-    with st.container(height=600, border=True):
+    with st.container(height=612, border=True):
         if not sorted_list:
             st.info("沒有符合所選標籤的客戶。")
             return
