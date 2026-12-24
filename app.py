@@ -746,11 +746,31 @@ def render_quick_tools(target_line_id: str):
 
         if quick_msg:
             insert_message(f"msg_quick_{random.randint(10000, 99999)}", target_line_id, "staff", quick_msg)
+            supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
             ok, info = push_line_text_message(target_line_id, quick_msg)
             if ok:
                 st.toast(info, icon="📤")
             else:
                 st.error(info)
+            st.rerun()
+
+        st.divider()
+
+        # 👇 將原本的「上傳平面圖 / 3D 渲染圖」整併進工具列內
+        uploaded_img = st.file_uploader(
+            "📐 上傳平面圖 / 3D 渲染圖傳送給客戶",
+            type=["png", "jpg", "jpeg"],
+            key=f"tabc_img_{target_line_id}",
+        )
+        if uploaded_img and st.button("📤 確認傳送圖片至 LINE", key=f"tabc_sendimg_{target_line_id}", type="primary"):
+            insert_message(
+                f"msg_img_{random.randint(10000, 99999)}",
+                target_line_id,
+                "staff",
+                f"[圖片傳送] {uploaded_img.name}",
+            )
+            supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
+            st.toast("圖片已發送！", icon="🖼️")
             st.rerun()
 
 def render_chat_input(target_line_id: str, selected_chat_name: str):
@@ -771,23 +791,6 @@ def render_chat_input(target_line_id: str, selected_chat_name: str):
         except Exception as e:
             st.error(f"發送失敗: {e}")
 
-def render_upload_tool(target_line_id: str):
-    uploaded_img = st.file_uploader(
-        "📐 上傳平面圖 / 3D 渲染圖傳送給客戶",
-        type=["png", "jpg", "jpeg"],
-        key=f"tabc_img_{target_line_id}",
-    )
-    if uploaded_img and st.button("📤 確認傳送圖片至 LINE", key=f"tabc_sendimg_{target_line_id}", type="primary"):
-        insert_message(
-            f"msg_img_{random.randint(10000, 99999)}",
-            target_line_id,
-            "staff",
-            f"[圖片傳送] {uploaded_img.name}",
-        )
-        st.toast("圖片已發送！", icon="🖼️")
-        st.rerun()
-
-
 def render_chat_panel(active_contact: dict, current_user: dict):
     target_line_id = active_contact["line_user_id"]
     selected_chat_name = active_contact["contact_name"]
@@ -805,7 +808,7 @@ def render_chat_panel(active_contact: dict, current_user: dict):
     render_contact_tag_editor(active_contact)
     render_tabc_chat_stream(target_line_id, selected_chat_name, current_user["name"])
     render_quick_tools(target_line_id)
-    render_upload_tool(target_line_id)
+    # 🗑️ 已移除原本獨立的 render_upload_tool(target_line_id)
     render_chat_input(target_line_id, selected_chat_name)
 
 
