@@ -178,7 +178,8 @@ def fetch_contact_map() -> dict:
 
 
 def fetch_designer_contacts(current_user: dict) -> list:
-    base = supabase.table("v_designer_contacts").select("*").order("created_at", desc=True)
+    # 改用 last_message_at 降冪排序，最新傳訊的客戶永遠在最上面
+    base = supabase.table("v_designer_contacts").select("*").order("last_message_at", desc=True)
     if current_user["role"] in ("admin", "developer"):
         return base.limit(30).execute().data
     return base.eq("assigned_designer_id", current_user["id"]).limit(30).execute().data
@@ -669,13 +670,19 @@ def render_contact_list(contacts_list: list):
             elif len(preview) > 16:
                 preview = preview[:16] + "..."
 
-            # 👇 組合標籤顯示字串
+            unread = c.get("unread_count") or 0
             tags = c.get("tags") or []
             tags_str = f" ｜ 🏷️ {'・'.join(tags)}" if tags else ""
 
+            # 區分未讀紅點 vs 已讀狀態
+            if unread > 0:
+                status_badge = f"🔴 新訊息({unread}) ｜ "
+            else:
+                status_badge = "✓ 已讀 ｜ "
+
             btn_label = (
                 f"{'🟢 ' if is_active else '👤 '}{c['contact_name']} ｜ {c['case_status']}{tags_str}\n"
-                f"💬 {preview}"
+                f"{status_badge}💬 {preview}"
             )
             if st.button(
                 btn_label,
@@ -766,6 +773,10 @@ def render_upload_tool(target_line_id: str):
 def render_chat_panel(active_contact: dict, current_user: dict):
     target_line_id = active_contact["line_user_id"]
     selected_chat_name = active_contact["contact_name"]
+
+    # 👇 只要設計師打開此客戶視窗且目前有未讀數，自動將未讀數歸零（標記為已讀）
+    if (active_contact.get("unread_count") or 0) > 0:
+        supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
 
     header_c1, header_c2 = st.columns([2, 1])
     with header_c1:
