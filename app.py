@@ -672,7 +672,7 @@ def render_contact_list(contacts_list: list):
         reverse=True
     )
 
-    with st.container(height=720, border=True):
+    with st.container(height=680, border=True):
         if not sorted_list:
             st.info("沒有符合所選標籤的客戶。")
             return
