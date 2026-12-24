@@ -109,7 +109,7 @@ st.markdown("""
         color: #FFFFFF !important;
     }
 
-    /* 5. 聊天訊息氣泡層次強化 */
+   /* 5. 聊天訊息氣泡層次與字體調整 */
     [data-testid="stChatMessage"] {
         background-color: #FFFFFF;
         border: 1px solid #EAE8E1;
@@ -117,6 +117,22 @@ st.markdown("""
         padding: 10px 14px;
         margin-bottom: 8px;
         box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+    }
+
+    /* 調整聊天內容（st.write 渲染的內文）字體大小與行距 */
+    [data-testid="stChatMessageContent"] p {
+        font-size: 12px !important;   /* 預設約 16px，想改大可設 16px~18px，想緊湊可設 14px */
+        line-height: 1.55 !important;
+        color: #1E293B !important;
+        margin-bottom: 4px !important;
+    }
+
+    /* 區分第一行「發送者名稱與時間」（例如：竹北小明 14:30）樣式，讓內文更突出 */
+    [data-testid="stChatMessageContent"] p:first-child {
+        font-size: 12.5px !important;
+        color: #64748B !important;
+        font-weight: 600 !important;
+        margin-bottom: 2px !important;
     }
 
     /* 6. 手機版專屬適配（螢幕寬度小於 768px 時自動調整） */
