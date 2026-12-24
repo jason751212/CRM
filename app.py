@@ -889,8 +889,6 @@ except Exception as e:
 
 current_user = render_sidebar(user_options)
 
-st.header("🛠️ 營運與客服中樞")
-
 if st.session_state.mock_tenant == "他牌系統家具":
     st.warning(
         "⚠️ 跨企業隔離生效中：此處為「他牌系統家具」獨立租戶空間，"
