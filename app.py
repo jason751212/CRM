@@ -983,7 +983,68 @@ def render_admin_dashboard():
 
     df_kpi = pd.DataFrame(kpi_data)
     st.bar_chart(df_kpi, x="設計師", y="戶數", color="指標", stack=False)
+# ==========================================
+# 🤖 10.5 自動化旅程管理介面 (Admin / Developer 限定)
+# ==========================================
+def render_tab_automation():
+    st.subheader("🤖 客戶自動化旅程（Marketing Automation）")
+    st.caption("設定自動化跟進劇本，系統將定時掃描符合條件的客戶並推播關懷訊息（每位客戶同一劇本僅觸發一次，避免重複打擾）。")
 
+    if st.button("⚡ 立即執行一次排程掃描（Demo 測試用）", type="secondary"):
+        try:
+            url = "https://onrender.com"
+            req = urllib.request.urlopen(url, timeout=15)
+            result = json.loads(req.read().decode("utf-8"))
+            st.success(f"✅ 掃描完成！本次共觸發發送 **{result.get('triggered_count', 0)}** 筆跟進訊息。")
+        except Exception as e:
+            st.error(f"觸發掃描失敗：{e}")
+
+    st.markdown("---")
+
+    try:
+        rules = supabase.table("automation_rules").select("*").order("created_at").execute().data
+        logs = supabase.table("automation_logs").select("rule_id").execute().data
+    except Exception as e:
+        st.error(f"讀取自動化規則失敗：{e}")
+        return
+
+    sent_counts = {}
+    for l in logs:
+        sent_counts[l["rule_id"]] = sent_counts.get(l["rule_id"], 0) + 1
+
+    for r in rules:
+        rid = r["id"]
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([2.5, 1, 1])
+            with c1:
+                st.markdown(f"##### 📜 {r['rule_name']}")
+                st.caption(f"🎯 目標狀態：`{r['target_status']}` ｜ 📤 累計已發送：**{sent_counts.get(rid, 0)}** 人")
+            with c2:
+                new_hours = st.number_input(
+                    "等待觸發（小時）",
+                    min_value=1,
+                    max_value=720,
+                    value=int(r["delay_hours"]),
+                    key=f"auto_hr_{rid}"
+                )
+            with c3:
+                new_active = st.toggle("啟用劇本", value=bool(r["is_active"]), key=f"auto_act_{rid}")
+
+            new_msg = st.text_area(
+                "推播話術模板（可用 {name} 代表客戶名稱）",
+                value=r["message_template"],
+                height=80,
+                key=f"auto_msg_{rid}"
+            )
+
+            if st.button("💾 儲存劇本設定", key=f"auto_save_{rid}"):
+                supabase.table("automation_rules").update({
+                    "delay_hours": new_hours,
+                    "is_active": new_active,
+                    "message_template": new_msg
+                }).eq("id", rid).execute()
+                st.toast(f"已更新劇本：{r['rule_name']}", icon="✅")
+                st.rerun()
 
 # ==========================================
 # 🚀 11. 主流程（三層權限動態分頁控制）
@@ -1018,20 +1079,22 @@ else:
     allowed_tabs = []
 
     if role == "developer":
-        # 開發者：全區可見（A、B、C、Ragic、D）
+        # 開發者：全區可見
         allowed_tabs = [
             ("📥 A 區：新客首期 Webhook 派工", lambda: render_tab_assign(current_user, user_options)),
             ("💬 B 區：熟客追加新對話 (自動分流測試)", lambda: render_tab_autoroute(contact_map)),
             ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
             ("🔌 Ragic 外部 CRM 唯讀連接器", lambda: render_tab_ragic(contact_map)),
             ("📊 D 區：廣告歸因與設計師 KPI 儀表板", render_admin_dashboard),
+            ("🤖 自動化旅程", render_tab_automation),  # 👈 新增這行
         ]
     elif role == "admin":
-        # BOSS：僅見 A、C、D 區（隱藏測試用的 B 區與 Ragic 連接器）
+        # BOSS：可見 A、C、D 區 + 自動化旅程管理
         allowed_tabs = [
             ("📥 A 區：新客首期 Webhook 派工", lambda: render_tab_assign(current_user, user_options)),
             ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
             ("📊 D 區：廣告歸因與設計師 KPI 儀表板", render_admin_dashboard),
+            ("🤖 自動化旅程", render_tab_automation),  # 👈 新增這行
         ]
     else:
         # 設計師 (designer)：僅見 C 區（專注與客戶溝通）
