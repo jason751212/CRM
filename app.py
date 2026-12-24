@@ -19,136 +19,136 @@ st.set_page_config(
 # ==========================================
 st.markdown("""
 <style>
-    /* 1. 精準隱藏右上角 GitHub 圖示、Deploy 與功能選單（不影響左上角側邊欄展開鈕） */
-    [data-testid="stAppDeployButton"],
-    [data-testid="stMainMenu"],
-    [data-testid="stToolbarActions"] {
-        display: none !important;
-    }
-
-    /* 2. 確保左上角側邊欄展開按鈕永遠顯示且可點擊 */
-    [data-testid="stSidebarCollapsedControl"],
-    [data-testid="collapsedControl"] {
-        display: flex !important;
-        visibility: visible !important;
-    }
-
-    /* 3. 隱藏右下角 Hosted with Streamlit 浮水印 */
-    .viewerBadge_container__r5tak,
-    div[class*="viewerBadge"] {
-        display: none !important;
-    }
-    /* 1. 全域字體與頂部留白優化（手機螢幕更寬敞） */
+    /* 1. 全域字體與背景微漸層（溫潤北歐亞麻風） */
     html, body, [class*="css"] {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+    }
+    .stApp {
+        background: linear-gradient(180deg, #F7F5F0 0%, #EFECE4 100%) !important;
     }
     .block-container {
         padding-top: 1.5rem !important;
         padding-bottom: 2rem !important;
         max-width: 1400px;
     }
-    #MainMenu {visibility: hidden;}
-    footer {visibility: hidden;}
 
-    /* 2. 品牌標題與副標題質感升級 */
+    /* 2. 隱藏右上角 GitHub 與工具列、右下角浮水印，保留左側邊欄展開鈕 */
+    [data-testid="stAppDeployButton"],
+    [data-testid="stMainMenu"],
+    [data-testid="stToolbarActions"] {
+        display: none !important;
+    }
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {
+        display: flex !important;
+        visibility: visible !important;
+    }
+    .viewerBadge_container__r5tak,
+    div[class*="viewerBadge"] {
+        display: none !important;
+    }
+
+    /* 3. 品牌標題與卡片容器（白卡懸浮在暖色背景上，層次更立體） */
     h1 {
-        color: #1E293B !important;
+        color: #2C3531 !important;
         font-weight: 700 !important;
         letter-spacing: -0.5px;
         font-size: 1.75rem !important;
         margin-bottom: 0.2rem !important;
     }
     h2, h3, h4 {
-        color: #334155 !important;
+        color: #3B4742 !important;
         font-weight: 600 !important;
     }
-
-    /* 3. 分頁籤（Tabs）改為現代膠囊/底線企業風格 */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 6px;
-        background-color: #EFECE6;
-        padding: 5px;
-        border-radius: 10px;
-        overflow-x: auto; /* 手機版分頁過多時可橫向滑動不折行 */
-        flex-wrap: nowrap;
-    }
-    .stTabs [data-baseweb="tab"] {
-        height: 40px;
-        white-space: nowrap;
-        border-radius: 7px;
-        padding: 0 14px;
-        font-weight: 500;
-        color: #475569;
-        border: none !important;
-    }
-    .stTabs [aria-selected="true"] {
+    /* 帶框容器（客戶列表與聊天室框）改為純白卡片＋柔和陰影 */
+    div[data-testid="stVerticalBlockBorderWrapper"] {
         background-color: #FFFFFF !important;
-        color: #1E293B !important;
-        font-weight: 700 !important;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        border: 1px solid #E5DFD3 !important;
+        border-radius: 14px !important;
+        box-shadow: 0 4px 14px rgba(44, 53, 49, 0.04) !important;
     }
 
-    /* 4. 客戶列表按鈕與操作按鈕（加大觸控區、文字靠左對齊更像 LINE 列表） */
+    /* 4. 導覽切換器（Segmented Control）與按鈕質感升級 */
     .stButton > button {
-        border-radius: 8px !important;
+        border-radius: 9px !important;
         min-height: 36px !important;
         font-weight: 500 !important;
-        transition: all 0.15s ease;
+        transition: all 0.18s ease !important;
     }
-    /* C 區左側客戶清單按鈕微調 */
-    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button {
+    /* C 區左側客戶清單按鈕 */
+    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button,
+    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button p {
         text-align: left !important;
         justify-content: flex-start !important;
+        font-size: 13.5px !important;
         line-height: 1.45 !important;
         padding: 10px 14px !important;
-        border: 1px solid #E2E8F0 !important;
+        background-color: #FAF8F5 !important;
+        border: 1px solid #EAE4D7 !important;
+        color: #2C3531 !important;
     }
-    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button[kind="primary"] {
-        background-color: #2C3E50 !important;
-        border-color: #2C3E50 !important;
+    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button:hover {
+        background-color: #F2EFE9 !important;
+        border-color: #C7BEA9 !important;
+    }
+    /* 當前選中客戶：溫潤鼠尾草深綠卡片 */
+    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button[kind="primary"],
+    div[data-testid="stVerticalBlockBorderWrapper"] .stButton > button[kind="primary"] p {
+        background-color: #4A6B5D !important;
+        border-color: #4A6B5D !important;
         color: #FFFFFF !important;
+        box-shadow: 0 2px 6px rgba(74, 107, 93, 0.25) !important;
     }
 
-   /* 5. 聊天訊息氣泡層次與字體調整 */
+    /* 5. 聊天訊息氣泡層次與雙色區分（客戶 vs 客服） */
     [data-testid="stChatMessage"] {
-        background-color: #FFFFFF;
-        border: 1px solid #EAE8E1;
-        border-radius: 12px;
-        padding: 10px 14px;
-        margin-bottom: 8px;
-        box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+        background-color: #FAF8F5 !important;
+        border: 1px solid #EAE4D7 !important;
+        border-radius: 14px !important;
+        padding: 10px 14px !important;
+        margin-bottom: 8px !important;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.02) !important;
     }
-
-    /* 調整聊天內容（st.write 渲染的內文）字體大小與行距 */
+    /* 客服回覆氣泡（偶數/assistant 頭像列）帶淡鼠尾草綠底色，一眼區分雙方對話 */
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+        background-color: #EDF3F0 !important;
+        border-color: #D5E2DC !important;
+    }
     [data-testid="stChatMessageContent"] p {
-        font-size: 12px !important;   /* 預設約 16px，想改大可設 16px~18px，想緊湊可設 14px */
+        font-size: 15px !important;
         line-height: 1.55 !important;
-        color: #1E293B !important;
+        color: #2C3531 !important;
         margin-bottom: 4px !important;
     }
-
-    /* 區分第一行「發送者名稱與時間」（例如：竹北小明 14:30）樣式，讓內文更突出 */
     [data-testid="stChatMessageContent"] p:first-child {
         font-size: 12.5px !important;
-        color: #64748B !important;
+        color: #6B7872 !important;
         font-weight: 600 !important;
         margin-bottom: 2px !important;
     }
 
-    /* 6. 手機版專屬適配（螢幕寬度小於 768px 時自動調整） */
+    /* 6. 摺疊工具列與輸入框美化 */
+    [data-testid="stExpander"] {
+        background-color: #FFFFFF !important;
+        border: 1px solid #E5DFD3 !important;
+        border-radius: 12px !important;
+    }
+
+    /* 7. 手機版專屬適配 */
     @media (max-width: 768px) {
         .block-container {
             padding-left: 0.75rem !important;
             padding-right: 0.75rem !important;
             padding-top: 1rem !important;
         }
-        /* 防止 iOS Safari 點擊輸入框時畫面自動放大 */
         input, textarea, select, [data-testid="stChatInput"] textarea {
             font-size: 16px !important;
         }
-        /* 手機版縮短客戶列表容器高度，避免滑不到下方聊天室 */
         div[data-testid="stVerticalBlockBorderWrapper"] {
-            max-height: 240px !important;
+            max-height: 480px !important;
+        }
+        [data-testid="stChatMessageContent"] p {
+            font-size: 16px !important;
         }
     }
 </style>
