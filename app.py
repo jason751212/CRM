@@ -987,7 +987,7 @@ def render_admin_dashboard():
 # 🤖 10.5 自動化旅程管理介面 (Admin / Developer 限定)
 # ==========================================
 def render_tab_automation():
-    st.subheader("🤖 客戶自動化旅程（Marketing Automation）")
+    st.subheader("🤖 客戶自動化旅程")
     st.caption("設定自動化跟進劇本，系統將定時掃描符合條件的客戶並推播關懷訊息（每位客戶同一劇本僅觸發一次，避免重複打擾）。")
 
     if st.button("⚡ 立即執行一次排程掃描（Demo 測試用）", type="secondary"):
