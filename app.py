@@ -165,7 +165,7 @@ AD_SOURCES = [
 STATUS_OPTIONS = ["初次洽談", "現場丈量", "報價討論", "已簽約成交", "暫緩追蹤"]
 ADDR_MSG = "我們竹北旗艦店的地址是：新竹縣竹北市成功十五街XX號，歡迎預約參觀！"
 BANK_MSG = "專用帳戶：玉山銀行 (808) 帳號：XXXX-XXXX-XXXX"
-MEAS_MSG = "您好，想與您確認這週是否有空檔，我們可以安排設計師過去現場量測尺寸喔！"
+PHONE_MSG = "我們竹北旗艦店的服務專線是：(03) 658-XXXX，歡迎隨時來電洽詢！"
 SAMPLE_STATS = [
     {"ad_source": "FB_2026現代北歐風專案", "case_status": "已簽約成交", "designer_name": "小華"},
     {"ad_source": "FB_2026現代北歐風專案", "case_status": "現場丈量", "designer_name": "小華"},
@@ -874,8 +874,8 @@ def render_quick_tools(target_line_id: str):
             if st.button("💳 傳送匯款帳號", key=f"tabc_bank_{target_line_id}", use_container_width=True):
                 quick_msg = BANK_MSG
         with q3:
-            if st.button("⏱️ 預約現場丈量", key=f"tabc_meas_{target_line_id}", use_container_width=True):
-                quick_msg = MEAS_MSG
+            if st.button("📞 傳送門市電話", key=f"tabc_phone_{target_line_id}", use_container_width=True):
+                quick_msg = PHONE_MSG
 
         if quick_msg:
             insert_message(f"msg_quick_{random.randint(10000, 99999)}", target_line_id, "staff", quick_msg)
