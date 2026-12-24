@@ -1,0 +1,6 @@
+[theme]
+primaryColor = "#4A6B5D"              # 溫潤鼠尾草綠（主按鈕、選中狀態、滑桿重點色）
+backgroundColor = "#F5F2EB"           # 燕麥亞麻暖白（全站底色，取代刺眼純白）
+secondaryBackgroundColor = "#EAE4D7"  # 淺原木沙色（側邊欄、輸入框、摺疊工具列底色）
+textColor = "#2C3531"                 # 深炭灰綠（取代純黑文字，閱讀更柔和）
+font = "sans serif"
