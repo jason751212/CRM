@@ -1117,7 +1117,7 @@ def render_broadcast_panel(contacts_list: list):
                     f"msg_bc_{uuid.uuid4().hex[:12]}",
                     uid,
                     "staff",
-                    f"📢 [群發] {personalized_msg}"
+                    f"📢 {personalized_msg}"
                 )
                 # 2. 推播至客戶 LINE
                 ok, _ = push_line_text_message(uid, personalized_msg)
