@@ -286,7 +286,22 @@ def push_line_sticker_message(line_user_id: str, package_id: str, sticker_id: st
         return False, f"LINE 貼圖發送失敗 ({e.code}): {err_body}"
     except Exception as e:
         return False, f"LINE 推播連線異常: {e}"
+# 1. 快取員工名單 60 秒（員工帳號不會每秒變動，不用每次點擊都重抓）
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_users_cached() -> list:
+    return supabase.table("users").select("*").execute().data
 
+# 2. 快取設計師客戶列表 5 秒（切換客戶時秒開，有更新動作時主動清快取）
+@st.cache_data(ttl=5, show_spinner=False)
+def fetch_designer_contacts_cached(user_id: str, role: str) -> list:
+    base = supabase.table("v_designer_contacts").select("*").order("last_message_at", desc=True)
+    if role in ("admin", "developer"):
+        return base.limit(200).execute().data
+    return base.eq("assigned_designer_id", user_id).limit(200).execute().data
+
+def clear_contacts_cache():
+    """在更新狀態、標籤、已讀、發送訊息後呼叫，確保資料立刻最新"""
+    fetch_designer_contacts_cached.clear()
 
 # ==========================================
 # 📥 4. 模擬 FastAPI 非同步去重中樞
@@ -750,7 +765,7 @@ def filter_contacts_by_tags(contacts_list: list) -> list:
 # ==========================================
 # 📱 9. 分頁 C：LINE 企業客服工作台
 # ==========================================
-@st.fragment(run_every="2s")
+@st.fragment(run_every="4s")
 def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
     """局部自動刷新對話氣泡區 (每 2 秒靜默更新)"""
     with st.container(height=414, border=True):
@@ -1004,7 +1019,7 @@ def render_tab_workspace(current_user):
         return
 
     try:
-        contacts_list = fetch_designer_contacts(current_user)
+        contacts_list = fetch_designer_contacts_cached(current_user["id"], current_user["role"])
     except Exception as e:
         st.error(f"讀取客戶名單失敗: {e}")
         contacts_list = []
@@ -1257,7 +1272,7 @@ if "mock_tenant" not in st.session_state:
 st.title("👑 Amour CRM")
 
 try:
-    users_data = supabase.table("users").select("*").execute().data
+    users_data = fetch_users_cached()
     user_options = {u["name"]: u for u in users_data}
 except Exception as e:
     st.error(f"資料庫連線失敗，請檢查 Supabase 設定: {e}")
@@ -1277,35 +1292,34 @@ else:
     contact_map = fetch_contact_map()
     role = current_user.get("role", "designer")
 
-    # 依照角色動態組裝可存取的分頁清單：(分頁標題, 對應執行函式)
-    allowed_tabs = []
-
     if role == "developer":
-        # 開發者：全區可見
-        allowed_tabs = [
-            ("📥 A 區：新客首期 Webhook 派工", lambda: render_tab_assign(current_user, user_options)),
-            ("💬 B 區：熟客追加新對話 (自動分流測試)", lambda: render_tab_autoroute(contact_map)),
-            ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
-            ("🔌 Ragic 外部 CRM 唯讀連接器", lambda: render_tab_ragic(contact_map)),
-            ("📊 D 區：廣告歸因與設計師 KPI 儀表板", render_admin_dashboard),
-            ("🤖 自動化旅程", render_tab_automation),  # 👈 新增這行
-        ]
+        nav_map = {
+            "📥 A 區：公海派工": lambda: render_tab_assign(current_user, user_options),
+            "💬 B 區：分流測試": lambda: render_tab_autoroute(fetch_contact_map()),
+            "📱 C 區：客服工作台": lambda: render_tab_workspace(current_user),
+            "🔌 Ragic 連接器": lambda: render_tab_ragic(fetch_contact_map()),
+            "📊 D 區：KPI 儀表板": render_admin_dashboard,
+            "🤖 自動化旅程": render_tab_automation,
+        }
     elif role == "admin":
-        # BOSS：可見 A、C、D 區 + 自動化旅程管理
-        allowed_tabs = [
-            ("📥 A 區：新客首期 Webhook 派工", lambda: render_tab_assign(current_user, user_options)),
-            ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
-            ("📊 D 區：廣告歸因與設計師 KPI 儀表板", render_admin_dashboard),
-            ("🤖 自動化旅程", render_tab_automation),  # 👈 新增這行
-        ]
+        nav_map = {
+            "📥 A 區：公海派工": lambda: render_tab_assign(current_user, user_options),
+            "📱 C 區：客服工作台": lambda: render_tab_workspace(current_user),
+            "📊 D 區：KPI 儀表板": render_admin_dashboard,
+            "🤖 自動化旅程": render_tab_automation,
+        }
     else:
-        # 設計師 (designer)：僅見 C 區（專注與客戶溝通）
-        allowed_tabs = [
-            ("📱 C 區：LINE 企業客服工作台", lambda: render_tab_workspace(current_user)),
-        ]
+        # 設計師只有 C 區，省去導覽列直接秒開工作台
+        render_tab_workspace(current_user)
+        nav_map = None
 
-    # 動態生成分頁並執行對應畫面
-    tabs = st.tabs([title for title, _ in allowed_tabs])
-    for tab, (_, render_fn) in zip(tabs, allowed_tabs):
-        with tab:
-            render_fn()
+    if nav_map:
+        selected_nav = st.segmented_control(
+            "功能導覽",
+            options=list(nav_map.keys()),
+            default="📱 C 區：客服工作台",
+            label_visibility="collapsed",
+        )
+        if selected_nav:
+            nav_map[selected_nav]()
+
