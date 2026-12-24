@@ -889,20 +889,51 @@ def render_quick_tools(target_line_id: str):
 
         st.divider()
 
-        # --- 區塊 2：常用 LINE 貼圖一鍵發送 ---
-        st.caption("🐻 常用客服貼圖（點擊直接發送）")
+        # --- 區塊 2：常用 LINE 貼圖（直接點擊貼圖即可發送，2 排 × 6 顆） ---
+        st.caption("🐻 常用客服貼圖（直接點擊貼圖發送）")
+        
+        # 注入專屬 CSS：將貼圖按鈕轉為純圖片方塊，隱藏文字並加入懸停放大效果
+        sticker_css = ["<style>"]
+        for stk in QUICK_STICKERS:
+            sid = stk["sticker_id"]
+            img_url = "https://" + "stickershop.line-scdn.net" + f"/stickershop/v1/sticker/{sid}/android/sticker.png"
+            sticker_css.append(f"""
+                div.st-key-stk_btn_{sid}_{target_line_id} button {{
+                    background-image: url("{img_url}") !important;
+                    background-size: contain !important;
+                    background-repeat: no-repeat !important;
+                    background-position: center !important;
+                    background-color: transparent !important;
+                    border: 1px solid transparent !important;
+                    height: 68px !important;
+                    min-height: 68px !important;
+                    padding: 0 !important;
+                    color: transparent !important;
+                    box-shadow: none !important;
+                    transition: transform 0.15s ease, background-color 0.15s ease !important;
+                }}
+                div.st-key-stk_btn_{sid}_{target_line_id} button:hover {{
+                    transform: scale(1.12) !important;
+                    background-color: #F8FAFC !important;
+                    border-color: #E2E8F0 !important;
+                }}
+            """)
+        sticker_css.append("</style>")
+        st.markdown("".join(sticker_css), unsafe_allow_html=True)
+
         cols_per_row = 6
         for row_start in range(0, len(QUICK_STICKERS), cols_per_row):
             row_stickers = QUICK_STICKERS[row_start : row_start + cols_per_row]
             sticker_cols = st.columns(cols_per_row)
             for idx, stk in enumerate(row_stickers):
-                stk_img_url = "https://" + "stickershop.line-scdn.net" + f"/stickershop/v1/sticker/{stk['sticker_id']}/android/sticker.png"
+                sid = stk["sticker_id"]
+                stk_img_url = "https://" + "stickershop.line-scdn.net" + f"/stickershop/v1/sticker/{sid}/android/sticker.png"
                 with sticker_cols[idx]:
-                    st.image(stk_img_url, width=60)
-                    if st.button("📤", key=f"tabc_stk_{stk['sticker_id']}_{target_line_id}", use_container_width=True, help="點擊發送此貼圖"):
+                    # 直接點擊貼圖按鈕即觸發發送
+                    if st.button(" ", key=f"stk_btn_{sid}_{target_line_id}", use_container_width=True):
                         insert_message(f"msg_stk_{random.randint(10000, 99999)}", target_line_id, "staff", stk_img_url)
                         supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
-                        ok, info = push_line_sticker_message(target_line_id, stk["package_id"], stk["sticker_id"])
+                        ok, info = push_line_sticker_message(target_line_id, stk["package_id"], sid)
                         if ok:
                             st.toast(info, icon="🐻")
                         else:
