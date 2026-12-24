@@ -5,6 +5,10 @@ from linebot.v3.exceptions import InvalidSignatureError
 from linebot.v3.messaging import Configuration, ApiClient, MessagingApi
 from linebot.v3.webhooks import MessageEvent, TextMessageContent, StickerMessageContent
 from supabase import create_client, Client
+import uuid
+from datetime import datetime, timezone, timedelta
+from fastapi import Header, HTTPException
+from linebot.v3.messaging import PushMessageRequest, TextMessage
 
 app = FastAPI()
 
@@ -144,4 +148,94 @@ def apply_auto_tags(supabase_client, line_user_id: str, message_text: str):
 # --- 2. 在 Webhook 處理文字訊息的區塊中呼叫 ---
 # 當收到 event.message.text 時，寫入 messages 表之後加入：
 # apply_auto_tags(supabase, user_id, text)
+
+CRON_SECRET = os.getenv("CRON_SECRET", "amour_cron_2026")
+
+@app.get("/cron/run-journeys")
+async def run_automation_journeys(key: str = ""):
+    """定時掃描符合條件的客戶並發送 LINE 自動化跟進訊息"""
+    if key != CRON_SECRET:
+        raise HTTPException(status_code=401, detail="Invalid Cron Key")
+
+    now_utc = datetime.now(timezone.utc)
+    sent_summary = []
+
+    try:
+        # 1. 讀取所有啟用中的自動化規則
+        rules = supabase.table("automation_rules").select("*").eq("is_active", True).execute().data
+        if not rules:
+            return {"status": "ok", "message": "無啟用中的自動化規則"}
+
+        # 2. 讀取已發送過日誌，建立快速查詢集合 (rule_id, line_user_id)
+        logs = supabase.table("automation_logs").select("rule_id, line_user_id").execute().data
+        sent_pairs = {(l["rule_id"], l["line_user_id"]) for l in logs}
+
+        # 3. 讀取所有客戶與訊息紀錄
+        contacts = supabase.table("contacts").select("*").execute().data
+        messages = supabase.table("messages").select("line_user_id, sender_type").execute().data
+        
+        # 整理每位客戶是否曾經發過言
+        clients_who_spoke = {m["line_user_id"] for m in messages if m.get("sender_type") in ("client", "user")}
+
+        for rule in rules:
+            rule_id = rule["id"]
+            trigger = rule["trigger_type"]
+            delay_hrs = rule["delay_hours"]
+            target_status = rule["target_status"]
+            template = rule["message_template"]
+
+            for c in contacts:
+                uid = c["line_user_id"]
+                if not uid.startswith("U") or (rule_id, uid) in sent_pairs:
+                    continue  # 跳過測試帳號與已發送過的客戶
+
+                # 條件 A：新客加入超過 N 小時，且從未發過任何訊息
+                if trigger == "no_message_after_join":
+                    if uid in clients_who_spoke or c.get("status") != "初次洽談":
+                        continue
+                    created_dt = datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
+                    if now_utc - created_dt < timedelta(hours=delay_hrs):
+                        continue
+
+                # 條件 B：處於特定狀態（如報價討論），且距離最後互動已超過 N 小時
+                elif trigger == "status_stagnant":
+                    if c.get("status") != target_status:
+                        continue
+                    last_ts = c.get("last_message_at") or c.get("created_at")
+                    last_dt = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
+                    if now_utc - last_dt < timedelta(hours=delay_hrs):
+                        continue
+
+                # 符合條件！組合個人化話術並透過 LINE Push 發送
+                personalized_msg = template.replace("{name}", c.get("name", "貴賓"))
+                try:
+                    line_bot_api.push_message(
+                        PushMessageRequest(
+                            to=uid,
+                            messages=[TextMessage(text=personalized_msg)]
+                        )
+                    )
+                    # 寫入防重複日誌
+                    supabase.table("automation_logs").insert({
+                        "rule_id": rule_id,
+                        "line_user_id": uid
+                    }).execute()
+
+                    # 同步寫入對話紀錄，讓設計師在 C 區看得到系統發了這句話
+                    supabase.table("messages").insert({
+                        "line_message_id": f"auto_{uuid.uuid4().hex}",
+                        "line_user_id": uid,
+                        "sender_type": "staff",
+                        "message_text": f"🤖 [自動跟進] {personalized_msg}"
+                    }).execute()
+
+                    sent_pairs.add((rule_id, uid))
+                    sent_summary.append({"rule": rule["rule_name"], "client": c.get("name")})
+                except Exception as push_err:
+                    print(f"自動化推播失敗 ({uid}): {push_err}", flush=True)
+
+        return {"status": "ok", "triggered_count": len(sent_summary), "details": sent_summary}
+
+    except Exception as e:
+        return {"status": "error", "detail": str(e)}
 
