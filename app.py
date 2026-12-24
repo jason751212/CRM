@@ -83,7 +83,7 @@ st.markdown("""
         font-size: 13.5px !important;
         line-height: 1.45 !important;
         padding: 10px 14px !important;
-        background-color: #FAF8F5 !important;
+        background-color: #d4973b !important;
         border: 1px solid #EAE4D7 !important;
         color: #2C3531 !important;
     }
