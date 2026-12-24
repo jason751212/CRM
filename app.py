@@ -886,3 +886,58 @@ else:
         with tab:
             render_fn()
 
+# 預設常用標籤庫（設計師可直接點選，也能自行輸入新標籤）
+PRESET_TAGS = [
+    "詢問報價", "預約丈量", "北歐風", "現代風", 
+    "系統櫃需求", "老屋翻新", "新成屋裝潢", "VIP高預算", "急件"
+]
+
+# ==========================================
+# 模組 A：C 區客服工作台 - 客戶標籤編輯器
+# ==========================================
+def render_contact_tag_editor(supabase, contact: dict):
+    """渲染於 C 區客戶詳情面板中"""
+    st.markdown("#### 🏷️ 客戶標籤")
+    current_tags = contact.get("tags") or []
+    
+    # 合併預設標籤與該客戶已有的自訂標籤，避免選項遺失
+    all_options = sorted(list(set(PRESET_TAGS + current_tags)))
+    
+    selected_tags = st.multiselect(
+        "選擇或輸入標籤",
+        options=all_options,
+        default=current_tags,
+        accept_new_options=True,  # Streamlit 支援直接輸入並按 Enter 新增自訂標籤
+        key=f"tags_edit_{contact['line_user_id']}",
+        label_visibility="collapsed"
+    )
+    
+    # 偵測標籤是否有變動，若有則自動儲存至 Supabase
+    if set(selected_tags) != set(current_tags):
+        supabase.table("contacts").update({"tags": selected_tags}).eq("line_user_id", contact["line_user_id"]).execute()
+        st.toast("✅ 客戶標籤已更新", icon="🏷️")
+        st.rerun()
+
+# ==========================================
+# 模組 B：名單與儀表板 - 標籤分眾篩選器
+# ==========================================
+def filter_contacts_by_tags(contacts_list: list) -> list:
+    """放置於名單列表上方，回傳篩選後的客戶資料"""
+    # 收集目前所有客戶出現過的標籤
+    existing_tags = sorted(list({tag for c in contacts_list for tag in (c.get("tags") or [])}))
+    
+    filter_tags = st.multiselect(
+        "🔍 依標籤篩選客戶（符合任一標籤即顯示）",
+        options=existing_tags,
+        placeholder="選擇標籤進行分眾篩選..."
+    )
+    
+    if not filter_tags:
+        return contacts_list
+        
+    # 篩選出包含任一所選標籤的客戶
+    return [
+        c for c in contacts_list 
+        if any(t in (c.get("tags") or []) for t in filter_tags)
+    ]
+
