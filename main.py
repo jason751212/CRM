@@ -168,7 +168,7 @@ def handle_text_message(event):
 @handler.add(MessageEvent, message=StickerMessageContent)
 def handle_sticker_message(event):
     sticker_id = event.message.sticker_id
-    sticker_url = f"https://line-scdn.net{sticker_id}/android/sticker.png"
+    sticker_url = "https://" + "stickershop.line-scdn.net" + f"/stickershop/v1/sticker/{sticker_id}/android/sticker.png"
 
     with ApiClient(configuration) as api_client:
         line_bot_api = MessagingApi(api_client)
