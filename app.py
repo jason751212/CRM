@@ -91,7 +91,7 @@ st.markdown("""
     /* 4. 客戶列表按鈕與操作按鈕（加大觸控區、文字靠左對齊更像 LINE 列表） */
     .stButton > button {
         border-radius: 8px !important;
-        min-height: 44px !important;
+        min-height: 36px !important;
         font-weight: 500 !important;
         transition: all 0.15s ease;
     }
