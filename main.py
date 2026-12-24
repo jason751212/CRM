@@ -84,3 +84,46 @@ def handle_sticker_message(event):
     with ApiClient(configuration) as api_client:
         line_bot_api = MessagingApi(api_client)
         save_message_to_db(line_bot_api, event.source.user_id, event.message.id, sticker_url)
+# --- 1. 定義關鍵字與自動貼標規則（可隨時擴充） ---
+AUTO_TAG_RULES = {
+    "報價": "詢問報價",
+    "預算": "詢問報價",
+    "丈量": "預約丈量",
+    "看現場": "預約丈量",
+    "北歐": "北歐風",
+    "現代": "現代風",
+    "系統櫃": "系統櫃需求",
+    "老屋": "老屋翻新",
+    "新成屋": "新成屋裝潢"
+}
+
+def apply_auto_tags(supabase_client, line_user_id: str, message_text: str):
+    """偵測訊息關鍵字並自動為客戶加上不重複標籤"""
+    if not message_text:
+        return
+
+    matched_tags = set()
+    for keyword, tag in AUTO_TAG_RULES.items():
+        if keyword in message_text:
+            matched_tags.add(tag)
+
+    if not matched_tags:
+        return
+
+    try:
+        # 查詢客戶現有標籤
+        res = supabase_client.table("contacts").select("tags").eq("line_user_id", line_user_id).execute()
+        if res.data:
+            current_tags = set(res.data[0].get("tags") or [])
+            updated_tags = list(current_tags.union(matched_tags))
+            
+            # 僅在有新增標籤時才更新資料庫
+            if len(updated_tags) > len(current_tags):
+                supabase_client.table("contacts").update({"tags": updated_tags}).eq("line_user_id", line_user_id).execute()
+    except Exception as e:
+        print(f"自動貼標失敗 ({line_user_id}): {e}")
+
+# --- 2. 在 Webhook 處理文字訊息的區塊中呼叫 ---
+# 當收到 event.message.text 時，寫入 messages 表之後加入：
+# apply_auto_tags(supabase, user_id, text)
+
