@@ -1003,8 +1003,6 @@ def render_tab_workspace(current_user):
         st.warning("⚠️ 請先在左側邊欄選擇登入者身分。")
         return
 
-    # 🗑️ 已移除原本占版面的 limit_count 與 st.subheader(...)
-
     try:
         contacts_list = fetch_designer_contacts(current_user)
     except Exception as e:
@@ -1015,6 +1013,20 @@ def render_tab_workspace(current_user):
         st.info("💡 目前您的名下沒有任何客戶名單，請先至分頁 A 進行新客派工。")
         return
 
+    # 👇 頂部橫向模式切換（不佔垂直版面，一鍵切換單人客服與群發）
+    c_mode = st.radio(
+        "工作台模式",
+        ["💬 即時客服", "📢 客戶群發"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="tabc_workspace_mode"
+    )
+
+    if c_mode == "📢 客戶群發":
+        render_broadcast_panel(contacts_list)
+        return
+
+    # 以下維持原本單人即時客服畫面不變
     contact_ids = [c["line_user_id"] for c in contacts_list]
     if st.session_state.get("active_chat_line_id") not in contact_ids:
         st.session_state.active_chat_line_id = contacts_list[0]["line_user_id"]
@@ -1032,6 +1044,96 @@ def render_tab_workspace(current_user):
     with col_chat:
         render_chat_panel(active_contact, current_user)
 
+
+# ==========================================
+# 📢 9.5 C 區延伸：所屬客戶分眾群發面板
+# ==========================================
+def render_broadcast_panel(contacts_list: list):
+    """渲染於 C 區切換至「客戶群發」模式時，不額外拉長單人聊天室版面"""
+    col_pick, col_msg = st.columns([1.2, 1.5], gap="medium")
+
+    with col_pick:
+        st.markdown("#### 1️⃣ 勾選群發對象")
+        # 支援先用標籤分眾過濾（例如：北歐風、老屋翻新），再勾選名單
+        filtered_contacts = filter_contacts_by_tags(contacts_list)
+
+        if not filtered_contacts:
+            st.info("目前沒有符合條件的客戶。")
+            return
+
+        select_all = st.checkbox(
+            f"✅ 全選目前清單（共 {len(filtered_contacts)} 人）",
+            value=False,
+            key="bc_select_all"
+        )
+
+        # 建立客戶顯示名稱與 line_user_id 對照表
+        contact_options = {}
+        for c in filtered_contacts:
+            tags = c.get("tags") or []
+            tag_hint = f" [{'・'.join(tags)}]" if tags else ""
+            label = f"{c['contact_name']} ({c['case_status']}){tag_hint}"
+            contact_options[label] = c
+
+        default_selected = list(contact_options.keys()) if select_all else []
+        selected_labels = st.multiselect(
+            "手動增減接收客戶：",
+            options=list(contact_options.keys()),
+            default=default_selected,
+            placeholder="勾選上方全選，或點擊此處挑選客戶...",
+            key="bc_target_multiselect"
+        )
+        st.caption(f"🎯 已選取 **{len(selected_labels)}** 位客戶")
+
+    with col_msg:
+        st.markdown("#### 2️⃣ 編輯並發送群發訊息")
+        bc_text = st.text_area(
+            "群發訊息內容（輸入 {name} 可自動帶入客戶姓名）：",
+            placeholder="例如：{name} 您好！愛沐家居本週末舉辦【北歐風居家健檢活動】，歡迎預約門市諮詢✨",
+            height=180,
+            key="bc_message_text"
+        )
+
+        if st.button("🚀 確認發送群發訊息", type="primary", use_container_width=True, key="btn_send_broadcast"):
+            if not selected_labels:
+                st.warning("⚠️ 請先在左側勾選至少一位接收客戶。")
+                return
+            if not bc_text.strip():
+                st.warning("⚠️ 請輸入群發訊息內容。")
+                return
+
+            success_cnt = 0
+            fail_cnt = 0
+            progress = st.progress(0, text="正在發送群發訊息...")
+
+            for idx, lbl in enumerate(selected_labels):
+                target = contact_options[lbl]
+                uid = target["line_user_id"]
+                cname = target.get("contact_name", "貴賓")
+                personalized_msg = bc_text.strip().replace("{name}", cname)
+
+                # 1. 寫入各自對話紀錄（標記為群發方便設計師辨識）
+                insert_message(
+                    f"msg_bc_{uuid.uuid4().hex[:12]}",
+                    uid,
+                    "staff",
+                    f"📢 [群發] {personalized_msg}"
+                )
+                # 2. 推播至客戶 LINE
+                ok, _ = push_line_text_message(uid, personalized_msg)
+                if ok:
+                    success_cnt += 1
+                else:
+                    fail_cnt += 1
+
+                progress.progress((idx + 1) / len(selected_labels))
+
+            progress.empty()
+            if fail_cnt == 0:
+                st.toast(f"🎉 群發完成！已成功發送給 {success_cnt} 位客戶", icon="📢")
+                st.success(f"✅ 已成功推播給 **{success_cnt}** 位客戶，並同步記錄於各自的對話視窗中。")
+            else:
+                st.warning(f"⚠️ 發送完成：成功 {success_cnt} 筆，失敗 {fail_cnt} 筆（請確認 LINE Token 或客戶是否封鎖）。")
 
 # ==========================================
 # 📊 10. 主管上帝視角營運圖表 (Admin 限定)
