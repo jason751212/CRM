@@ -168,6 +168,15 @@ def insert_message(line_message_id: str, line_user_id: str, sender_type: str, me
         "message_text": message_text,
     }).execute()
 
+    # 👇 只要是客戶傳來的訊息（包含模擬測試），自動把該客戶設為未讀 +1 並更新時間
+    if sender_type in ("client", "user"):
+        res = supabase.table("contacts").select("unread_count").eq("line_user_id", line_user_id).execute()
+        curr = (res.data[0].get("unread_count") or 0) if res.data else 0
+        supabase.table("contacts").update({
+            "unread_count": curr + 1,
+            "last_message_at": "now()"
+        }).eq("line_user_id", line_user_id).execute()
+
 
 def fetch_contact_map() -> dict:
     try:
@@ -656,12 +665,19 @@ def render_contact_list(contacts_list: list):
     st.markdown("#### 📇 客戶對話列表")
     filtered_list = filter_contacts_by_tags(contacts_list)
 
-    with st.container(height=320, border=True):
-        if not filtered_list:
+    # 👇 強制把「有未讀紅點」的客戶排在最上方，其次才依最新訊息時間排序
+    sorted_list = sorted(
+        filtered_list,
+        key=lambda x: ((x.get("unread_count") or 0) > 0, x.get("last_message_at") or ""),
+        reverse=True
+    )
+
+    with st.container(height=360, border=True):
+        if not sorted_list:
             st.info("沒有符合所選標籤的客戶。")
             return
 
-        for c in filtered_list:
+        for c in sorted_list:
             is_active = c["line_user_id"] == st.session_state.active_chat_line_id
             preview = c.get("last_message") or "（尚無對話紀錄）"
             if "stickershop.line-scdn.net" in preview:
@@ -673,7 +689,10 @@ def render_contact_list(contacts_list: list):
             tags = c.get("tags") or []
             tags_str = f" ｜ 🏷️ {'・'.join(tags)}" if tags else ""
 
-            status_badge = f"🔴 新訊息({unread}) ｜ " if unread > 0 else "✓ 已讀 ｜ "
+            if unread > 0:
+                status_badge = f"🔴 未讀 ({unread}) ｜ "
+            else:
+                status_badge = "✓ 已讀 ｜ "
 
             btn_label = (
                 f"{'🟢 ' if is_active else '👤 '}{c['contact_name']} ｜ {c['case_status']}{tags_str}\n"
@@ -685,11 +704,12 @@ def render_contact_list(contacts_list: list):
                 use_container_width=True,
                 type="primary" if is_active else "secondary",
             ):
-                # 👇 只有「主動點擊按鈕」切換到該客戶時，才把未讀數歸零！
+                # 👇 只有設計師「主動點擊」該客戶按鈕時，才把未讀歸零變成已讀！
                 if unread > 0:
                     supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", c["line_user_id"]).execute()
                 st.session_state.active_chat_line_id = c["line_user_id"]
                 st.rerun()
+
 
 def render_status_selector(active_contact: dict, target_line_id: str, selected_chat_name: str):
     current_status = (
@@ -771,9 +791,8 @@ def render_upload_tool(target_line_id: str):
 def render_chat_panel(active_contact: dict, current_user: dict):
     target_line_id = active_contact["line_user_id"]
     selected_chat_name = active_contact["contact_name"]
-    unread = active_contact.get("unread_count") or 0
 
-    header_c1, header_c2, header_c3 = st.columns([2, 1, 0.8])
+    header_c1, header_c2 = st.columns([2, 1])
     with header_c1:
         st.markdown(f"#### 📱 {selected_chat_name}")
         st.caption(
@@ -782,16 +801,6 @@ def render_chat_panel(active_contact: dict, current_user: dict):
         )
     with header_c2:
         render_status_selector(active_contact, target_line_id, selected_chat_name)
-    with header_c3:
-        # 👇 設計師可隨時切換「標為已讀」或「標為未讀」
-        if unread > 0:
-            if st.button("✓ 標為已讀", key=f"mark_read_{target_line_id}", use_container_width=True):
-                supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
-                st.rerun()
-        else:
-            if st.button("🔴 標為未讀", key=f"mark_unread_{target_line_id}", use_container_width=True):
-                supabase.table("contacts").update({"unread_count": 1}).eq("line_user_id", target_line_id).execute()
-                st.rerun()
 
     render_contact_tag_editor(active_contact)
     render_tabc_chat_stream(target_line_id, selected_chat_name, current_user["name"])
