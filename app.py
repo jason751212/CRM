@@ -654,14 +654,13 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
 
 def render_contact_list(contacts_list: list):
     st.markdown("#### 📇 客戶對話列表")
-    # 👇 加入標籤篩選器
     filtered_list = filter_contacts_by_tags(contacts_list)
-    
+
     with st.container(height=320, border=True):
         if not filtered_list:
             st.info("沒有符合所選標籤的客戶。")
             return
-            
+
         for c in filtered_list:
             is_active = c["line_user_id"] == st.session_state.active_chat_line_id
             preview = c.get("last_message") or "（尚無對話紀錄）"
@@ -674,11 +673,7 @@ def render_contact_list(contacts_list: list):
             tags = c.get("tags") or []
             tags_str = f" ｜ 🏷️ {'・'.join(tags)}" if tags else ""
 
-            # 區分未讀紅點 vs 已讀狀態
-            if unread > 0:
-                status_badge = f"🔴 新訊息({unread}) ｜ "
-            else:
-                status_badge = "✓ 已讀 ｜ "
+            status_badge = f"🔴 新訊息({unread}) ｜ " if unread > 0 else "✓ 已讀 ｜ "
 
             btn_label = (
                 f"{'🟢 ' if is_active else '👤 '}{c['contact_name']} ｜ {c['case_status']}{tags_str}\n"
@@ -690,9 +685,11 @@ def render_contact_list(contacts_list: list):
                 use_container_width=True,
                 type="primary" if is_active else "secondary",
             ):
+                # 👇 只有「主動點擊按鈕」切換到該客戶時，才把未讀數歸零！
+                if unread > 0:
+                    supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", c["line_user_id"]).execute()
                 st.session_state.active_chat_line_id = c["line_user_id"]
                 st.rerun()
-
 
 def render_status_selector(active_contact: dict, target_line_id: str, selected_chat_name: str):
     current_status = (
@@ -736,7 +733,6 @@ def render_quick_tools(target_line_id: str):
                 st.error(info)
             st.rerun()
 
-
 def render_chat_input(target_line_id: str, selected_chat_name: str):
     if staff_reply := st.chat_input(
         f"傳送訊息給 {selected_chat_name}（按 Enter 發送）...",
@@ -744,6 +740,8 @@ def render_chat_input(target_line_id: str, selected_chat_name: str):
     ):
         try:
             insert_message(f"msg_reply_{random.randint(10000, 99999)}", target_line_id, "staff", staff_reply)
+            # 👇 客服主動回覆時，同步將未讀數歸零
+            supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
             ok, info = push_line_text_message(target_line_id, staff_reply)
             if not ok:
                 st.error(info)
@@ -773,12 +771,9 @@ def render_upload_tool(target_line_id: str):
 def render_chat_panel(active_contact: dict, current_user: dict):
     target_line_id = active_contact["line_user_id"]
     selected_chat_name = active_contact["contact_name"]
+    unread = active_contact.get("unread_count") or 0
 
-    # 👇 只要設計師打開此客戶視窗且目前有未讀數，自動將未讀數歸零（標記為已讀）
-    if (active_contact.get("unread_count") or 0) > 0:
-        supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
-
-    header_c1, header_c2 = st.columns([2, 1])
+    header_c1, header_c2, header_c3 = st.columns([2, 1, 0.8])
     with header_c1:
         st.markdown(f"#### 📱 {selected_chat_name}")
         st.caption(
@@ -787,14 +782,23 @@ def render_chat_panel(active_contact: dict, current_user: dict):
         )
     with header_c2:
         render_status_selector(active_contact, target_line_id, selected_chat_name)
+    with header_c3:
+        # 👇 設計師可隨時切換「標為已讀」或「標為未讀」
+        if unread > 0:
+            if st.button("✓ 標為已讀", key=f"mark_read_{target_line_id}", use_container_width=True):
+                supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
+                st.rerun()
+        else:
+            if st.button("🔴 標為未讀", key=f"mark_unread_{target_line_id}", use_container_width=True):
+                supabase.table("contacts").update({"unread_count": 1}).eq("line_user_id", target_line_id).execute()
+                st.rerun()
 
-    # 👇 新增這行：在對話框正上方顯示標籤編輯器！
     render_contact_tag_editor(active_contact)
-
     render_tabc_chat_stream(target_line_id, selected_chat_name, current_user["name"])
     render_quick_tools(target_line_id)
     render_upload_tool(target_line_id)
     render_chat_input(target_line_id, selected_chat_name)
+
 
 def render_tab_workspace(current_user):
     if not current_user:
