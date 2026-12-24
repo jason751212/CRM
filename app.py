@@ -19,6 +19,16 @@ st.set_page_config(
 # ==========================================
 st.markdown("""
 <style>
+    /* 隱藏右上角 GitHub 圖示、Deploy 按鈕與工具列（保留左側邊欄展開按鈕） */
+    [data-testid="stToolbar"] {
+        visibility: hidden !important;
+        display: none !important;
+    }
+    /* 隱藏右下角 Hosted with Streamlit 浮水印 */
+    .viewerBadge_container__r5tak,
+    div[class*="viewerBadge"] {
+        display: none !important;
+    }
     /* 1. 全域字體與頂部留白優化（手機螢幕更寬敞） */
     html, body, [class*="css"] {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
