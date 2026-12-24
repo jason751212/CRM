@@ -1088,7 +1088,7 @@ def render_broadcast_panel(contacts_list: list):
     with col_msg:
         st.markdown("#### 2️⃣ 編輯並發送群發訊息")
         bc_text = st.text_area(
-            "群發訊息內容（輸入 {name} 可自動帶入客戶姓名）：",
+            "群發訊息內容：",
             placeholder="例如：{name} 您好！愛沐家居本週末舉辦【北歐風居家健檢活動】，歡迎預約門市諮詢✨",
             height=180,
             key="bc_message_text"
