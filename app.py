@@ -891,8 +891,10 @@ def render_quick_tools(target_line_id: str):
             with sticker_cols[idx]:
                 st.image(stk_img_url, width=65)
                 if st.button(stk["label"], key=f"tabc_stk_{stk['sticker_id']}_{target_line_id}", use_container_width=True):
+                    # 1. 前台資料庫存入圖片網址，確保工作台畫面顯示為圖片而非網址文字
                     insert_message(f"msg_stk_{random.randint(10000, 99999)}", target_line_id, "staff", stk_img_url)
                     supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
+                    # 2. 呼叫 LINE Sticker API 發送真正的貼圖給客戶
                     ok, info = push_line_sticker_message(target_line_id, stk["package_id"], stk["sticker_id"])
                     if ok:
                         st.toast(info, icon="🐻")
