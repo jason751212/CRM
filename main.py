@@ -9,7 +9,7 @@ from linebot.v3.messaging import (
     Configuration, ApiClient, MessagingApi, MessagingApiBlob, PushMessageRequest, TextMessage
 )
 from linebot.v3.webhooks import (
-    MessageEvent, TextMessageContent, StickerMessageContent, ImageMessageContent, FollowEvent
+    MessageEvent, TextMessageContent, StickerMessageContent, ImageMessageContent, FileMessageContent, FollowEvent
 )
 app = FastAPI()
 
@@ -206,6 +206,40 @@ def handle_image_message(event):
         except Exception as e:
             print(f"❌ 接收客戶圖片失敗 ({user_id}): {e}", flush=True)
             save_message_to_db(line_bot_api, user_id, msg_id, "[客戶傳送了一張圖片，但讀取失敗]", is_text=False)
+# 2.6 處理客戶傳來的檔案訊息（例如 PDF 報價單、CAD/設計文件）
+@handler.add(MessageEvent, message=FileMessageContent)
+def handle_file_message(event):
+    user_id = event.source.user_id
+    msg_id = event.message.id
+    orig_filename = getattr(event.message, "file_name", "客戶上傳檔案.pdf")
+
+    with ApiClient(configuration) as api_client:
+        line_bot_api = MessagingApi(api_client)
+        line_blob_api = MessagingApiBlob(api_client)
+
+        try:
+            # 1. 向 LINE 伺服器下載客戶傳送的檔案二進位資料
+            file_bytes = line_blob_api.get_message_content(message_id=msg_id)
+
+            # 2. 取得副檔名並產生純英數字安全路徑（避免中文檔名上傳 Supabase Storage 報錯）
+            ext = orig_filename.split(".")[-1].lower() if "." in orig_filename else "pdf"
+            file_path = f"client_{user_id}/{uuid.uuid4().hex}.{ext}"
+            content_type = "application/pdf" if ext == "pdf" else "application/octet-stream"
+
+            supabase.storage.from_("crm_files").upload(
+                path=file_path,
+                file=file_bytes,
+                file_options={"content-type": content_type}
+            )
+            public_url = supabase.storage.from_("crm_files").get_public_url(file_path)
+
+            # 3. 寫入 messages 資料表（沿用 [PDF_URL]原始檔名|網址 格式）並觸發未讀紅點
+            db_record = f"[PDF_URL]{orig_filename}|{public_url}"
+            save_message_to_db(line_bot_api, user_id, msg_id, db_record, is_text=False)
+            print(f"📄 成功接收客戶檔案並轉存雲端: {orig_filename} -> {public_url}", flush=True)
+        except Exception as e:
+            print(f"❌ 接收客戶檔案失敗 ({user_id}): {e}", flush=True)
+            save_message_to_db(line_bot_api, user_id, msg_id, f"[客戶傳送了檔案：{orig_filename}，但讀取失敗]", is_text=False)
 
 
 # 3. 定時自動化旅程掃描端點
