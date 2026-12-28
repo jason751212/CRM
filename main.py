@@ -4,10 +4,13 @@ from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request, HTTPException
 from linebot.v3 import WebhookHandler
 from linebot.v3.exceptions import InvalidSignatureError
-from linebot.v3.messaging import Configuration, ApiClient, MessagingApi, PushMessageRequest, TextMessage
-from linebot.v3.webhooks import MessageEvent, TextMessageContent, StickerMessageContent, FollowEvent
 from supabase import create_client, Client
-
+from linebot.v3.messaging import (
+    Configuration, ApiClient, MessagingApi, MessagingApiBlob, PushMessageRequest, TextMessage
+)
+from linebot.v3.webhooks import (
+    MessageEvent, TextMessageContent, StickerMessageContent, ImageMessageContent, FollowEvent
+)
 app = FastAPI()
 
 # 讀取環境變數
@@ -173,6 +176,36 @@ def handle_sticker_message(event):
     with ApiClient(configuration) as api_client:
         line_bot_api = MessagingApi(api_client)
         save_message_to_db(line_bot_api, event.source.user_id, event.message.id, sticker_url, is_text=False)
+        
+# 2.5 處理客戶傳來的圖片訊息（下載原圖 ➔ 存入 Supabase Storage ➔ 寫入對話紀錄）
+@handler.add(MessageEvent, message=ImageMessageContent)
+def handle_image_message(event):
+    user_id = event.source.user_id
+    msg_id = event.message.id
+
+    with ApiClient(configuration) as api_client:
+        line_bot_api = MessagingApi(api_client)
+        line_blob_api = MessagingApiBlob(api_client)
+
+        try:
+            # 1. 向 LINE 伺服器下載客戶傳送的圖片二進位資料
+            img_bytes = line_blob_api.get_message_content(message_id=msg_id)
+
+            # 2. 上傳至 Supabase Storage 的 crm_files 儲存桶
+            file_path = f"client_{user_id}/{uuid.uuid4().hex}.jpg"
+            supabase.storage.from_("crm_files").upload(
+                path=file_path,
+                file=img_bytes,
+                file_options={"content-type": "image/jpeg"}
+            )
+            public_url = supabase.storage.from_("crm_files").get_public_url(file_path)
+
+            # 3. 寫入 messages 資料表（統一加上 [IMG_URL] 前綴）並累加未讀數
+            save_message_to_db(line_bot_api, user_id, msg_id, f"[IMG_URL]{public_url}", is_text=False)
+            print(f"🖼️ 成功接收客戶圖片並轉存雲端: {public_url}", flush=True)
+        except Exception as e:
+            print(f"❌ 接收客戶圖片失敗 ({user_id}): {e}", flush=True)
+            save_message_to_db(line_bot_api, user_id, msg_id, "[客戶傳送了一張圖片，但讀取失敗]", is_text=False)
 
 
 # 3. 定時自動化旅程掃描端點
