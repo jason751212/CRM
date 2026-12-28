@@ -781,7 +781,7 @@ def filter_contacts_by_tags(contacts_list: list) -> list:
 # ==========================================
 # 📱 9. 分頁 C：LINE 企業客服工作台
 # ==========================================
-@st.fragment(run_every="4s")
+@st.fragment(run_every="3s")
 def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
     """局部自動刷新對話氣泡區 (每 2 秒靜默更新)"""
     with st.container(height=400, border=True):
