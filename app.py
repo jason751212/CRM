@@ -926,7 +926,6 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
 
 @st.fragment(run_every="3s")
 def render_live_workspace_area(current_user: dict):
-    # 直接查詢最新名單（不用長快取，確保新訊息與紅點 3 秒內必現）
     base = supabase.table("v_designer_contacts").select("*").order("last_message_at", desc=True)
     if current_user["role"] in ("admin", "developer"):
         contacts_list = base.limit(200).execute().data
@@ -951,7 +950,21 @@ def render_live_workspace_area(current_user: dict):
     col_list, col_chat = st.columns([1, 2.3], gap="medium")
 
     with col_list:
-        render_contact_list(contacts_list)
+        # 👇 把模式切換放在左欄最頂端，讓右欄「📱 客戶姓名」直接往上抬高與它同高度！
+        c_mode = st.radio(
+            "工作台模式",
+            ["💬 即時客服", "📢 客戶群發"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key="tabc_workspace_mode"
+        )
+        if c_mode == "💬 即時客服":
+            render_contact_list(contacts_list)
+
+    # 若切換至「📢 客戶群發」，下方直接展開全寬群發面板
+    if st.session_state.get("tabc_workspace_mode") == "📢 客戶群發":
+        render_broadcast_panel(contacts_list)
+        return
 
     with col_chat:
         header_c1, header_c2 = st.columns([2, 1])
@@ -969,6 +982,7 @@ def render_live_workspace_area(current_user: dict):
 
         render_contact_tag_editor(active_contact)
         render_tabc_chat_stream(target_line_id, selected_chat_name, current_user["name"])
+
 
 
 def render_contact_list(contacts_list: list):
@@ -1199,29 +1213,22 @@ def render_tab_workspace(current_user):
         st.warning("⚠️ 請先在左側邊欄選擇登入者身分。")
         return
 
-    c_mode = st.radio(
-        "工作台模式",
-        ["💬 單人即時客服", "📢 所屬客戶群發"],
-        horizontal=True,
-        label_visibility="collapsed",
-        key="tabc_workspace_mode"
-    )
-
-    if c_mode == "📢 所屬客戶群發":
-        contacts_list = fetch_designer_contacts_cached(current_user["id"], current_user["role"])
-        render_broadcast_panel(contacts_list)
-        return
-
-    # 上半部：每 3 秒自動刷新（左側未讀列表 + 右側聊天室對話）
+    # 上半部：每 3 秒自動刷新（含左上角模式切換 + 左側列表 + 右側齊平抬高的對話視窗）
     render_live_workspace_area(current_user)
 
-    # 下半部：固定互動區（快捷工具與輸入框，不會隨 3 秒刷新閃爍或中斷打字）
-    target_line_id = st.session_state.get("active_chat_line_id")
-    if target_line_id:
-        _, col_tools = st.columns([1, 2.3], gap="medium")
-        with col_tools:
-            render_quick_tools(target_line_id)
-            render_chat_input(target_line_id, "客戶")
+    # 只有在「💬 即時客服」模式下才顯示下方固定互動區
+    if st.session_state.get("tabc_workspace_mode", "💬 即時客服") == "💬 即時客服":
+        target_line_id = st.session_state.get("active_chat_line_id")
+        if target_line_id:
+            cached_list = fetch_designer_contacts_cached(current_user["id"], current_user["role"])
+            curr_contact = next((c for c in cached_list if c["line_user_id"] == target_line_id), {})
+            curr_notes = curr_contact.get("internal_notes") or ""
+
+            _, col_tools = st.columns([1, 2.3], gap="medium")
+            with col_tools:
+                render_internal_notes_editor(target_line_id, curr_notes)
+                render_quick_tools(target_line_id)
+                render_chat_input(target_line_id, curr_contact.get("contact_name", "客戶"))
 
 # ==========================================
 # 📢 9.5 C 區延伸：所屬客戶分眾群發面板
