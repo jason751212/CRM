@@ -899,6 +899,8 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
                     st.markdown(f"{client_name} {time_str}")
                     if "stickershop.line-scdn.net" in text_content:
                         st.image(text_content, width=120)
+                    elif text_content.startswith("[IMG_URL]"):
+                        st.image(text_content.replace("[IMG_URL]", ""), width=220)
                     else:
                         st.write(text_content)
             else:
@@ -988,6 +990,10 @@ def render_contact_list(contacts_list: list):
             preview = c.get("last_message") or "（尚無對話紀錄）"
             if "stickershop.line-scdn.net" in preview:
                 preview = "[貼圖]"
+            elif preview.startswith("[IMG_URL]"):
+                preview = "[圖片]"
+            elif preview.startswith("[PDF_URL]"):
+                preview = "[文件]"
             elif len(preview) > 16:
                 preview = preview[:16] + "..."
 
