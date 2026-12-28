@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 from supabase import Client, create_client
 import json
+import mimetypes
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone, timedelta
@@ -323,6 +324,74 @@ def push_line_sticker_message(line_user_id: str, package_id: str, sticker_id: st
         return False, f"LINE 貼圖發送失敗 ({e.code}): {err_body}"
     except Exception as e:
         return False, f"LINE 推播連線異常: {e}"
+
+import mimetypes
+
+def upload_file_to_supabase(uploaded_file, line_user_id: str) -> tuple[bool, str]:
+    """將 Streamlit 上傳的圖片或 PDF 存入 Supabase Storage，並回傳公開網址"""
+    try:
+        file_bytes = uploaded_file.getvalue()
+        # 取得副檔名並產生純英數字安全檔名（避免中文檔名在 LINE API 發生編碼錯誤）
+        ext = uploaded_file.name.split(".")[-1].lower() if "." in uploaded_file.name else "bin"
+        safe_filename = f"{line_user_id}/{uuid.uuid4().hex}.{ext}"
+        content_type = uploaded_file.type or mimetypes.guess_type(uploaded_file.name)[0] or "application/octet-stream"
+
+        # 上傳至 Supabase Storage 的 crm_files 儲存桶
+        supabase.storage.from_("crm_files").upload(
+            path=safe_filename,
+            file=file_bytes,
+            file_options={"content-type": content_type}
+        )
+
+        # 取得公開讀取網址
+        public_url = supabase.storage.from_("crm_files").get_public_url(safe_filename)
+        return True, public_url
+    except Exception as e:
+        return False, f"雲端檔案上傳失敗: {e}"
+
+
+def push_line_media_message(line_user_id: str, file_url: str, original_filename: str, is_image: bool) -> tuple[bool, str]:
+    """透過 LINE Messaging API 發送真實圖片（image）或 PDF 報價單下載通知"""
+    if not line_user_id.startswith("U"):
+        return True, "模擬測試帳號（檔案已存入雲端並寫入對話）"
+    if not LINE_ACCESS_TOKEN:
+        return False, "尚未在 Secrets 設定 LINE_CHANNEL_ACCESS_TOKEN"
+
+    url = "https://" + "api.line.me" + "/v2/bot/message/push"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {LINE_ACCESS_TOKEN}",
+    }
+
+    if is_image:
+        # 圖片類型：客戶手機會直接收到 LINE 原生高清大圖氣泡
+        messages_payload = [{
+            "type": "image",
+            "originalContentUrl": file_url,
+            "previewImageUrl": file_url
+        }]
+    else:
+        # PDF 文件類型：發送專業文件下載通知訊息（附帶可直接點擊開啟的雲端連結）
+        messages_payload = [{
+            "type": "text",
+            "text": f"📄 【愛沐家居】空間規劃與報價文件已送達\n檔案名稱：{original_filename}\n點擊檢視或下載：\n{file_url}"
+        }]
+
+    payload = json.dumps({
+        "to": line_user_id,
+        "messages": messages_payload,
+    }).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return (resp.status == 200), ("高清圖片已送達客戶 LINE" if is_image else "PDF 文件連結已送達客戶 LINE")
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        return False, f"LINE 檔案推播失敗 ({e.code}): {err_body}"
+    except Exception as e:
+        return False, f"LINE 推播連線異常: {e}"
+
 # 1. 快取員工名單 60 秒（員工帳號不會每秒變動，不用每次點擊都重抓）
 @st.cache_data(ttl=60, show_spinner=False)
 def fetch_users_cached() -> list:
@@ -837,6 +906,13 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
                     st.markdown(f"{staff_name} (愛沐客服) {time_str}")
                     if "stickershop.line-scdn.net" in text_content:
                         st.image(text_content, width=120)
+                    elif text_content.startswith("[IMG_URL]"):
+                        img_url = text_content.replace("[IMG_URL]", "")
+                        st.image(img_url, width=220)
+                    elif text_content.startswith("[PDF_URL]"):
+                        raw_pdf = text_content.replace("[PDF_URL]", "")
+                        pdf_name, pdf_url = raw_pdf.split("|", 1) if "|" in raw_pdf else ("報價文件.pdf", raw_pdf)
+                        st.markdown(f"📄 **已傳送文件**：[{pdf_name}]({pdf_url})")
                     elif text_content.startswith("[圖片傳送] "):
                         st.info(f"🖼️ 已發送設計圖檔：{text_content.replace('[圖片傳送] ', '')}")
                     else:
@@ -1040,23 +1116,30 @@ def render_quick_tools(target_line_id: str):
                         st.rerun()
         st.divider()
 
-        # --- 區塊 3：上傳平面圖 / 3D 渲染圖 ---
-        uploaded_img = st.file_uploader(
-            "📐 上傳平面圖 / 3D 渲染圖傳送給客戶",
-            type=["png", "jpg", "jpeg"],
-            key=f"tabc_img_{target_line_id}",
+        # --- 區塊 3：真實上傳平面圖 / 3D 渲染圖 / PDF 報價單直傳 LINE ---
+        uploaded_file = st.file_uploader(
+            "📐 傳送平面圖 / 3D 渲染圖 / PDF 報價單給客戶",
+            type=["png", "jpg", "jpeg", "pdf"],
+            key=f"tabc_file_{target_line_id}",
         )
-        if uploaded_img and st.button("📤 確認傳送圖片至 LINE", key=f"tabc_sendimg_{target_line_id}", type="primary"):
-            insert_message(
-                f"msg_img_{random.randint(10000, 99999)}",
-                target_line_id,
-                "staff",
-                f"[圖片傳送] {uploaded_img.name}",
-            )
-            supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
-            st.toast("圖片已發送！", icon="🖼️")
-            st.rerun()
+        if uploaded_file and st.button("📤 確認傳送檔案至客戶 LINE", key=f"tabc_sendfile_{target_line_id}", type="primary", use_container_width=True):
+            with st.spinner("正在上傳至雲端並推播給客戶..."):
+                ok_up, file_url_or_err = upload_file_to_supabase(uploaded_file, target_line_id)
+                if not ok_up:
+                    st.error(file_url_or_err)
+                else:
+                    is_img = uploaded_file.name.lower().endswith((".png", ".jpg", ".jpeg"))
+                    # 儲存格式約定：[IMG_URL]網址 或 [PDF_URL]檔名|網址，方便前台聊天室漂亮渲染
+                    db_record = f"[IMG_URL]{file_url_or_err}" if is_img else f"[PDF_URL]{uploaded_file.name}|{file_url_or_err}"
+                    insert_message(f"msg_file_{uuid.uuid4().hex[:12]}", target_line_id, "staff", db_record)
+                    supabase.table("contacts").update({"unread_count": 0}).eq("line_user_id", target_line_id).execute()
 
+                    ok_push, info = push_line_media_message(target_line_id, file_url_or_err, uploaded_file.name, is_img)
+                    if ok_push:
+                        st.toast(info, icon="🖼️" if is_img else "📄")
+                        st.rerun()
+                    else:
+                        st.error(info)
 
 def render_chat_input(target_line_id: str, selected_chat_name: str):
     if staff_reply := st.chat_input(
