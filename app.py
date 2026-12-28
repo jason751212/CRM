@@ -154,6 +154,10 @@ st.markdown("""
         [data-testid="stChatMessageContent"] p {
             font-size: 16px !important;
         }
+        /* 縮小區塊之間的垂直間距，讓聊天室、備忘錄與工具列更緊湊 */
+        [data-testid="stVerticalBlock"] {
+        gap: 0.55rem !important;
+        }
     }
 </style>
 """, unsafe_allow_html=True)
@@ -898,7 +902,7 @@ def filter_contacts_by_tags(contacts_list: list) -> list:
 # ==========================================
 def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
     """渲染對話氣泡區"""
-    with st.container(height=500, border=True):
+    with st.container(height=520, border=True):
         try:
             msgs = (
                 supabase.table("messages")
@@ -1031,7 +1035,7 @@ def render_contact_list(contacts_list: list):
         reverse=True
     )
 
-    with st.container(height=595, border=True):
+    with st.container(height=520, border=True):
         if not sorted_list:
             st.info("沒有符合所選標籤的客戶。")
             return
