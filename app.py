@@ -823,7 +823,7 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
             return
 
         for m in msgs:
-            time_str = fmt_taipei_time(m.get("created_at"), "%H:%M")
+            time_str = fmt_taipei_time(m.get("created_at"), "%m/%d %H:%M")
             text_content = m.get("message_text", "")
             if m.get("sender_type") in ("client", "user"):
                 with st.chat_message("user", avatar="👤"):
