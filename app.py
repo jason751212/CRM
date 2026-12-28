@@ -852,6 +852,31 @@ def render_contact_tag_editor(contact: dict):
         supabase.table("contacts").update({"tags": selected_tags}).eq("line_user_id", contact["line_user_id"]).execute()
         st.toast("✅ 客戶標籤已更新", icon="🏷️")
         st.rerun()
+        
+def render_internal_notes_editor(target_line_id: str, current_notes: str):
+    """渲染於 C 區的內部丈量筆記（僅內部員工可見，不會傳給客戶）"""
+    has_notes = bool(current_notes and current_notes.strip())
+    # 若已有筆記，標題顯示預覽摘要；若無筆記則顯示提示
+    preview_hint = f"：{current_notes.strip()[:22]}..." if has_notes and len(current_notes.strip()) > 22 else (f"：{current_notes.strip()}" if has_notes else "（點擊記錄坪數、預算、丈量重點）")
+
+    with st.expander(f"📝 內部專案備忘錄 / 丈量筆記{preview_hint}", expanded=False):
+        note_input = st.text_area(
+            "內部筆記內容（僅公司內部可見，絕不會發送給客戶）",
+            value=current_notes or "",
+            placeholder="例如：\n• 屋況：竹北預售屋 32 坪（3房2廳）\n• 預算：約 150 萬\n• 需求：喜歡淺木色北歐風、需要大量收納櫃、家有兩隻貓\n• 備註：預計下週三下午 14:00 現場丈量",
+            height=110,
+            key=f"notes_input_{target_line_id}",
+            label_visibility="collapsed"
+        )
+        if st.button("💾 儲存內部筆記", key=f"save_notes_{target_line_id}", use_container_width=True):
+            try:
+                supabase.table("contacts").update({"internal_notes": note_input}).eq("line_user_id", target_line_id).execute()
+                clear_contacts_cache()
+                st.toast("✅ 內部丈量筆記已儲存", icon="📝")
+                st.rerun()
+            except Exception as e:
+                st.error(f"儲存筆記失敗: {e}")
+
 
 def filter_contacts_by_tags(contacts_list: list) -> list:
     """放置於名單列表上方，回傳篩選後的客戶資料"""
