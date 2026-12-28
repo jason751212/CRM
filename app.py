@@ -902,7 +902,7 @@ def filter_contacts_by_tags(contacts_list: list) -> list:
 # ==========================================
 def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
     """渲染對話氣泡區"""
-    with st.container(height=509, border=True):
+    with st.container(height=510, border=True):
         try:
             msgs = (
                 supabase.table("messages")
