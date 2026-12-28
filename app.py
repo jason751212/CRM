@@ -859,20 +859,20 @@ def render_internal_notes_editor(target_line_id: str, current_notes: str):
     # 若已有筆記，標題顯示預覽摘要；若無筆記則顯示提示
     preview_hint = f"：{current_notes.strip()[:22]}..." if has_notes and len(current_notes.strip()) > 22 else (f"：{current_notes.strip()}" if has_notes else "（點擊記錄坪數、預算、丈量重點）")
 
-    with st.expander(f"📝 內部專案備忘錄 / 丈量筆記{preview_hint}", expanded=False):
+    with st.expander(f"📝 專案備忘錄 / 丈量筆記{preview_hint}", expanded=False):
         note_input = st.text_area(
-            "內部筆記內容（僅公司內部可見，絕不會發送給客戶）",
+            "備忘錄內容",
             value=current_notes or "",
             placeholder="例如：\n• 屋況：竹北預售屋 32 坪（3房2廳）\n• 預算：約 150 萬\n• 需求：喜歡淺木色北歐風、需要大量收納櫃、家有兩隻貓\n• 備註：預計下週三下午 14:00 現場丈量",
             height=110,
             key=f"notes_input_{target_line_id}",
             label_visibility="collapsed"
         )
-        if st.button("💾 儲存內部筆記", key=f"save_notes_{target_line_id}", use_container_width=True):
+        if st.button("💾 儲存備忘錄", key=f"save_notes_{target_line_id}", use_container_width=True):
             try:
                 supabase.table("contacts").update({"internal_notes": note_input}).eq("line_user_id", target_line_id).execute()
                 clear_contacts_cache()
-                st.toast("✅ 內部丈量筆記已儲存", icon="📝")
+                st.toast("✅ 丈量筆記已儲存", icon="📝")
                 st.rerun()
             except Exception as e:
                 st.error(f"儲存筆記失敗: {e}")
@@ -975,7 +975,6 @@ def render_live_workspace_area(current_user: dict):
     col_list, col_chat = st.columns([1, 2.3], gap="medium")
 
     with col_list:
-        # 👇 把模式切換放在左欄最頂端，讓右欄「📱 客戶姓名」直接往上抬高與它同高度！
         c_mode = st.radio(
             "工作台模式",
             ["💬 即時客服", "📢 客戶群發"],
@@ -986,10 +985,19 @@ def render_live_workspace_area(current_user: dict):
         if c_mode == "💬 即時客服":
             render_contact_list(contacts_list)
 
-    # 若切換至「📢 客戶群發」，下方直接展開全寬群發面板
-    if st.session_state.get("tabc_workspace_mode") == "📢 客戶群發":
+    # 👇 偵測到切換為「📢 客戶群發」時，確保同步隱藏下方的 Note 與單人輸入框
+    if c_mode == "📢 客戶群發":
         render_broadcast_panel(contacts_list)
+        # 若主畫面還沒同步隱藏下方元件，強制刷新一次主畫面
+        if not st.session_state.get("_is_broadcast_view"):
+            st.session_state["_is_broadcast_view"] = True
+            st.rerun()
         return
+    else:
+        if st.session_state.get("_is_broadcast_view"):
+            st.session_state["_is_broadcast_view"] = False
+            st.rerun()
+
 
     with col_chat:
         header_c1, header_c2 = st.columns([2, 1])
@@ -1241,7 +1249,7 @@ def render_tab_workspace(current_user):
     # 上半部：每 3 秒自動刷新（含左上角模式切換 + 左側列表 + 右側齊平抬高的對話視窗）
     render_live_workspace_area(current_user)
 
-    # 只有在「💬 即時客服」模式下才顯示下方固定互動區
+    # 只有在「💬 即時客服」模式下才顯示下方固定互動區（Note、快捷工具與輸入框）
     if st.session_state.get("tabc_workspace_mode", "💬 即時客服") == "💬 即時客服":
         target_line_id = st.session_state.get("active_chat_line_id")
         if target_line_id:
