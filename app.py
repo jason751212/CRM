@@ -1487,9 +1487,9 @@ except Exception as e:
 
 current_user = render_sidebar(user_options)
 
-if st.session_state.mock_tenant == "他牌系統家具":
+if st.session_state.mock_tenant == "詩肯柚木":
     st.warning(
-        "⚠️ 跨企業隔離生效中：此處為「他牌系統家具」獨立租戶空間，"
+        "⚠️ 跨企業隔離生效中：此處為「詩肯柚木」獨立租戶空間，"
         "（愛沐家居）的客戶與對話資料已受底層保護，完全不顯示。"
         "請將左側切換回「愛沐家居」以操作內部系統。"
     )
