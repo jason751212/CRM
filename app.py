@@ -156,7 +156,7 @@ st.markdown("""
         }
         /* 縮小區塊之間的垂直間距，讓聊天室、備忘錄與工具列更緊湊 */
         [data-testid="stVerticalBlock"] {
-        gap: 0.55rem !important;
+        gap: 0.45rem !important;
         }
     }
 </style>
@@ -902,7 +902,7 @@ def filter_contacts_by_tags(contacts_list: list) -> list:
 # ==========================================
 def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
     """渲染對話氣泡區"""
-    with st.container(height=520, border=True):
+    with st.container(height=525, border=True):
         try:
             msgs = (
                 supabase.table("messages")
