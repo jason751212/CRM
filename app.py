@@ -901,6 +901,10 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
                         st.image(text_content, width=120)
                     elif text_content.startswith("[IMG_URL]"):
                         st.image(text_content.replace("[IMG_URL]", ""), width=220)
+                    elif text_content.startswith("[PDF_URL]"):
+                        raw_pdf = text_content.replace("[PDF_URL]", "")
+                        pdf_name, pdf_url = raw_pdf.split("|", 1) if "|" in raw_pdf else ("客戶上傳文件.pdf", raw_pdf)
+                        st.markdown(f"📄 **客戶傳送文件**：[{pdf_name}]({pdf_url})")
                     else:
                         st.write(text_content)
             else:
