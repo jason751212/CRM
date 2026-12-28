@@ -7,6 +7,9 @@ from supabase import Client, create_client
 import json
 import urllib.request
 import urllib.error
+from datetime import datetime, timezone, timedelta
+
+TAIPEI_TZ = timezone(timedelta(hours=8))
 
 st.set_page_config(
     layout="wide",
@@ -153,6 +156,24 @@ st.markdown("""
     }
 </style>
 """, unsafe_allow_html=True)
+
+def fmt_taipei_time(ts: str, fmt: str = "%H:%M") -> str:
+    """將 Supabase 回傳的 UTC 時間字串轉換為台灣時間 (UTC+8)"""
+    if not ts:
+        return ""
+    try:
+        # 解析 ISO 時間字串並轉換為 UTC+8
+        dt_utc = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt_utc.tzinfo is None:
+            dt_utc = dt_utc.replace(tzinfo=timezone.utc)
+        dt_tw = dt_utc.astimezone(TAIPEI_TZ)
+        return dt_tw.strftime(fmt)
+    except Exception:
+        return ts[11:16] if len(ts) >= 16 else ts
+
+# 順便把原本 A 區進件總表的 fmt_time 也升級成台灣時間（顯示 月/日 時:分）
+def fmt_time(ts) -> str:
+    return fmt_taipei_time(ts, "%Y-%m-%d %H:%M")
 # ==========================================
 # 🏦 1. Supabase 連線初始化
 # ==========================================
@@ -802,7 +823,7 @@ def render_tabc_chat_stream(line_uid: str, client_name: str, staff_name: str):
             return
 
         for m in msgs:
-            time_str = m["created_at"][11:16] if m.get("created_at") else ""
+            time_str = fmt_taipei_time(m.get("created_at"), "%H:%M")
             text_content = m.get("message_text", "")
             if m.get("sender_type") in ("client", "user"):
                 with st.chat_message("user", avatar="👤"):
