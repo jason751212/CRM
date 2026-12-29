@@ -163,8 +163,7 @@ def handle_follow(event):
 def parse_and_apply_tracking(line_user_id: str, raw_text: str) -> str:
     """
     解析方案 A 導流預帶文字，例如：
-    '【來源：2026台中家具展 #展場客】您好，我想了解沙發優惠！'
-    自動更新 contacts 的 utm_source 與 tags，並回傳去除代碼後的乾淨訊息。
+    '【來源：FB廣告 #線上廣告客】您好！我從 Facebook 廣告看到愛沐家居...'
     """
     pattern = r"^【來源：([^】#]+)(?:\s*#([^】]+))?】\s*"
     match = re.match(pattern, raw_text.strip())
@@ -175,7 +174,6 @@ def parse_and_apply_tracking(line_user_id: str, raw_text: str) -> str:
     auto_tag = match.group(2).strip() if match.group(2) else ""
     clean_text = re.sub(pattern, "", raw_text.strip()) or f"（透過 {utm_source} 活動進線）"
 
-    # 讀取現有客戶資料
     existing = supabase.table("contacts").select("utm_source, tags").eq("line_user_id", line_user_id).execute()
     if existing.data:
         record = existing.data[0]
@@ -183,14 +181,15 @@ def parse_and_apply_tracking(line_user_id: str, raw_text: str) -> str:
         if auto_tag and auto_tag not in current_tags:
             current_tags.append(auto_tag)
 
-        update_payload = {"tags": current_tags}
-        # 若原本為自然流量或空值，則更新為此次導流來源
-        if record.get("utm_source") in (None, "", "自然流量"):
-            update_payload["utm_source"] = utm_source
-
+        # DEMO 測試階段：每次掃新 QR Code 都直接更新 utm_source，方便重複測試
+        update_payload = {
+            "utm_source": utm_source,
+            "tags": current_tags
+        }
         supabase.table("contacts").update(update_payload).eq("line_user_id", line_user_id).execute()
 
     return clean_text
+user_text = parse_and_apply_tracking(line_user_id, event.message.text)
 
 # 1. 處理純文字訊息
 @handler.add(MessageEvent, message=TextMessageContent)
