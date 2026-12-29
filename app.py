@@ -1553,8 +1553,8 @@ def render_tab_automation():
 def render_tab_calendar(current_user: dict, user_options: dict):
     """
     預約行事曆模組：
-    - designer: 僅能查看與建立個人預約行程
-    - admin / developer: 可查看全公司所有設計師行程總覽，並可篩選單一人員或代為排程
+    - designer: 僅能查看與建立個人預約行程，且客戶下拉選單僅顯示「指派給該設計師」的客戶
+    - admin / developer: 可查看全公司所有設計師行程總覽，代為排程時客戶清單會隨所選設計師動態過濾
     """
     st.subheader("📅 設計師預約行事曆與排程提醒")
     tw_tz = timezone(timedelta(hours=8))
@@ -1562,18 +1562,9 @@ def render_tab_calendar(current_user: dict, user_options: dict):
     my_id = current_user.get("id")
     my_name = current_user.get("name", "我")
 
-    # 讀取現有 LINE 客戶名單供快速選取（相容您既有的 fetch_contact_map 或直接查詢）
-    contacts_res = supabase.table("contacts").select("line_user_id, name").order("last_message_at", desc=True).execute()
-    contact_list = contacts_res.data or []
-    contact_choices = {"（手動輸入新客戶 / 無 LINE 綁定）": None}
-    for c in contact_list:
-        label = f"{c.get('name') or '未命名客戶'} ({c['line_user_id'][:8]}...)"
-        contact_choices[label] = {"line_user_id": c["line_user_id"], "name": c.get("name") or "客戶"}
-
-    # 整理設計師 ID <-> 名稱對照（相容 user_options 為 {name: id} 或 {id: name}）
+    # 整理設計師 ID <-> 名稱對照
     designer_name_to_id = {}
     for k, v in (user_options or {}).items():
-        # 若 key 為 UUID 格式則反轉
         if len(str(k)) == 36 and "-" in str(k):
             designer_name_to_id[str(v)] = str(k)
         else:
@@ -1589,7 +1580,7 @@ def render_tab_calendar(current_user: dict, user_options: dict):
         with st.container(border=True):
             st.markdown("#### ➕ 新增預約時段")
 
-            # 負責設計師選擇（BOSS 可幫任何人排程；設計師鎖定自己）
+            # 1. 先決定負責設計師（BOSS 可選任何人；設計師鎖定自己）
             if role in ("admin", "developer") and designer_name_to_id:
                 selected_designer_name = st.selectbox(
                     "負責設計師",
@@ -1601,7 +1592,24 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                 st.text_input("負責設計師", value=my_name, disabled=True)
                 target_designer_id = my_id
 
-            selected_contact_label = st.selectbox("選擇現有 LINE 客戶（自動啟用前一天提醒）", options=list(contact_choices.keys()))
+            # 2. 依 target_designer_id 過濾，只撈取「指派給該設計師」的專屬客戶
+            contacts_res = (
+                supabase.table("contacts")
+                .select("line_user_id, name")
+                .eq("assigned_designer_id", target_designer_id)
+                .order("last_message_at", desc=True)
+                .execute()
+            )
+            contact_list = contacts_res.data or []
+            contact_choices = {"（手動輸入新客戶 / 無 LINE 綁定）": None}
+            for c in contact_list:
+                label = f"{c.get('name') or '未命名客戶'} ({c['line_user_id'][:8]}...)"
+                contact_choices[label] = {"line_user_id": c["line_user_id"], "name": c.get("name") or "客戶"}
+
+            selected_contact_label = st.selectbox(
+                f"選擇專屬 LINE 客戶（共 {len(contact_list)} 位，自動啟用前一天提醒）",
+                options=list(contact_choices.keys()),
+            )
             picked_contact = contact_choices[selected_contact_label]
 
             default_client_name = picked_contact["name"] if picked_contact else ""
@@ -1630,7 +1638,7 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                     start_dt = datetime.combine(appt_date, start_t, tzinfo=tw_tz)
                     end_dt = datetime.combine(appt_date, end_t, tzinfo=tw_tz)
 
-                    # 撞期防呆檢查：確認該設計師在同時段沒有其他「已預約」行程
+                    # 撞期防呆檢查
                     conflict_res = (
                         supabase.table("appointments")
                         .select("id, client_name, service_item, start_time, end_time")
@@ -1674,16 +1682,13 @@ def render_tab_calendar(current_user: dict, user_options: dict):
         with f_col3:
             status_filter = st.selectbox("狀態篩選", options=["僅看已預約", "全部狀態"], index=0)
 
-        # 組合查詢條件
         query = supabase.table("appointments").select("*").order("start_time", desc=False)
 
-        # 權限資料隔離
         if role not in ("admin", "developer"):
             query = query.eq("designer_id", my_id)
         elif selected_filter != "全部人員（BOSS 全覽）":
             query = query.eq("designer_id", designer_name_to_id[selected_filter])
 
-        # 日期範圍篩選
         now_tw = datetime.now(tw_tz)
         today_start = now_tw.replace(hour=0, minute=0, second=0, microsecond=0)
         if view_range == "今日行程":
@@ -1711,7 +1716,6 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                 time_span = f"{s_dt.strftime('%H:%M')} - {e_dt.strftime('%H:%M')}"
                 d_name = id_to_designer_name.get(str(appt.get("designer_id")), "設計師")
 
-                # 提醒狀態標籤
                 if not appt.get("line_user_id"):
                     remind_badge = "⚪ 未綁定 LINE（無自動提醒）"
                 elif appt.get("reminder_sent"):
