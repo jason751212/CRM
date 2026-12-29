@@ -1,4 +1,5 @@
 import io
+import re
 import json
 import uuid
 import random
@@ -1550,27 +1551,27 @@ def render_tab_automation():
                 st.toast(f"已更新劇本：{r['rule_name']}", icon="✅")
                 st.rerun()
 #預約系統
+def _is_valid_uuid(val: str) -> bool:
+    return bool(re.match(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", str(val or "")))
+
 def render_tab_calendar(current_user: dict, user_options: dict):
     """
-    預約行事曆模組：
-    - designer: 僅能查看與建立個人預約行程，且客戶下拉選單僅顯示「指派給該設計師」的客戶
-    - admin / developer: 可查看全公司所有設計師行程總覽，代為排程時客戶清單會隨所選設計師動態過濾
+    預約行事曆模組（修復 admin/developer 切換時 UUID 查詢報錯）：
+    - designer: 僅能查看與建立個人預約行程，客戶下拉選單僅顯示「指派給該設計師」的客戶
+    - admin / developer: 可查看全公司行程總覽，代為排程時客戶清單會隨所選設計師動態過濾
     """
     st.subheader("📅 設計師預約行事曆與排程提醒")
     tw_tz = timezone(timedelta(hours=8))
     role = current_user.get("role", "designer")
-    my_id = current_user.get("id")
+    my_id = str(current_user.get("id") or "")
     my_name = current_user.get("name", "我")
 
-    # 整理設計師 ID <-> 名稱對照
-    designer_name_to_id = {}
-    for k, v in (user_options or {}).items():
-        if len(str(k)) == 36 and "-" in str(k):
-            designer_name_to_id[str(v)] = str(k)
-        else:
-            designer_name_to_id[str(k)] = str(v)
-    if my_name not in designer_name_to_id and my_id:
-        designer_name_to_id[my_name] = str(my_id)
+    # 直接從 users 表讀取所有人員（確保名稱與 UUID 100% 精準對應，不受 user_options 格式影響）
+    users_res = supabase.table("users").select("id, name, role").execute()
+    all_users = users_res.data or []
+    designer_name_to_id = {u["name"]: str(u["id"]) for u in all_users if _is_valid_uuid(u.get("id"))}
+    if _is_valid_uuid(my_id) and my_name not in designer_name_to_id:
+        designer_name_to_id[my_name] = my_id
     id_to_designer_name = {v: k for k, v in designer_name_to_id.items()}
 
     col_form, col_board = st.columns([1, 1.8], gap="large")
@@ -1582,10 +1583,12 @@ def render_tab_calendar(current_user: dict, user_options: dict):
 
             # 1. 先決定負責設計師（BOSS 可選任何人；設計師鎖定自己）
             if role in ("admin", "developer") and designer_name_to_id:
+                names_list = list(designer_name_to_id.keys())
+                default_idx = names_list.index(my_name) if my_name in names_list else 0
                 selected_designer_name = st.selectbox(
                     "負責設計師",
-                    options=list(designer_name_to_id.keys()),
-                    index=list(designer_name_to_id.keys()).index(my_name) if my_name in designer_name_to_id else 0,
+                    options=names_list,
+                    index=default_idx,
                 )
                 target_designer_id = designer_name_to_id[selected_designer_name]
             else:
@@ -1593,19 +1596,22 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                 target_designer_id = my_id
 
             # 2. 依 target_designer_id 過濾，只撈取「指派給該設計師」的專屬客戶
-            contacts_res = (
-                supabase.table("contacts")
-                .select("line_user_id, name")
-                .eq("assigned_designer_id", target_designer_id)
-                .order("last_message_at", desc=True)
-                .execute()
-            )
-            contact_list = contacts_res.data or []
+            contact_list = []
+            if _is_valid_uuid(target_designer_id):
+                contacts_res = (
+                    supabase.table("contacts")
+                    .select("line_user_id, name")
+                    .eq("assigned_designer_id", target_designer_id)
+                    .order("last_message_at", desc=True)
+                    .execute()
+                )
+                contact_list = contacts_res.data or []
+
             contact_choices = {"（手動輸入新客戶 / 無 LINE 綁定）": None}
             for c in contact_list:
                 label = f"{c.get('name') or '未命名客戶'} ({c['line_user_id'][:8]}...)"
                 contact_choices[label] = {"line_user_id": c["line_user_id"], "name": c.get("name") or "客戶"}
-
+                
             selected_contact_label = st.selectbox(
                 f"選擇專屬 LINE 客戶（共 {len(contact_list)} 位，自動啟用前一天提醒）",
                 options=list(contact_choices.keys()),
