@@ -1523,16 +1523,24 @@ def render_tab_automation():
         with st.container(border=True):
             c1, c2, c3 = st.columns([2.5, 1, 1])
             with c1:
+            with c1:
                 st.markdown(f"##### 📜 {r['rule_name']}")
-                st.caption(f"🎯 目標狀態：`{r['target_status']}` ｜ 📤 累計已發送：**{sent_counts.get(rid, 0)}** 人")
+                if r["target_status"] == "APPOINTMENT_REMINDER":
+                    st.caption(f"🎯 觸發條件：`明日預約行程（前一天自動推播）` ｜ 📤 累計已提醒：**{sent_counts.get(rid, 0)}** 人")
+                else:
+                    st.caption(f"🎯 目標狀態：`{r['target_status']}` ｜ 📤 累計已發送：**{sent_counts.get(rid, 0)}** 人")
             with c2:
-                new_hours = st.number_input(
-                    "等待觸發（小時）",
-                    min_value=1,
-                    max_value=720,
-                    value=int(r["delay_hours"]),
-                    key=f"auto_hr_{rid}"
-                )
+                if r["target_status"] == "APPOINTMENT_REMINDER":
+                    st.text_input("觸發時機", value="預約前 1 天", disabled=True, key=f"auto_hr_{rid}")
+                    new_hours = int(r["delay_hours"])
+                else:
+                    new_hours = st.number_input(
+                        "等待觸發（小時）",
+                        min_value=1,
+                        max_value=720,
+                        value=int(r["delay_hours"]),
+                        key=f"auto_hr_{rid}"
+                    )
             with c3:
                 new_active = st.toggle("啟用劇本", value=bool(r["is_active"]), key=f"auto_act_{rid}")
 
