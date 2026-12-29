@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 import streamlit as st
 from supabase import Client, create_client
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, date, time, timedelta, timezone
 
 TAIPEI_TZ = timezone(timedelta(hours=8))
 
@@ -1549,6 +1549,191 @@ def render_tab_automation():
                 }).eq("id", rid).execute()
                 st.toast(f"已更新劇本：{r['rule_name']}", icon="✅")
                 st.rerun()
+#預約系統
+def render_tab_calendar(current_user: dict, user_options: dict):
+    """
+    預約行事曆模組：
+    - designer: 僅能查看與建立個人預約行程
+    - admin / developer: 可查看全公司所有設計師行程總覽，並可篩選單一人員或代為排程
+    """
+    st.subheader("📅 設計師預約行事曆與排程提醒")
+    tw_tz = timezone(timedelta(hours=8))
+    role = current_user.get("role", "designer")
+    my_id = current_user.get("id")
+    my_name = current_user.get("name", "我")
+
+    # 讀取現有 LINE 客戶名單供快速選取（相容您既有的 fetch_contact_map 或直接查詢）
+    contacts_res = supabase.table("contacts").select("line_user_id, name").order("last_message_at", desc=True).execute()
+    contact_list = contacts_res.data or []
+    contact_choices = {"（手動輸入新客戶 / 無 LINE 綁定）": None}
+    for c in contact_list:
+        label = f"{c.get('name') or '未命名客戶'} ({c['line_user_id'][:8]}...)"
+        contact_choices[label] = {"line_user_id": c["line_user_id"], "name": c.get("name") or "客戶"}
+
+    # 整理設計師 ID <-> 名稱對照（相容 user_options 為 {name: id} 或 {id: name}）
+    designer_name_to_id = {}
+    for k, v in (user_options or {}).items():
+        # 若 key 為 UUID 格式則反轉
+        if len(str(k)) == 36 and "-" in str(k):
+            designer_name_to_id[str(v)] = str(k)
+        else:
+            designer_name_to_id[str(k)] = str(v)
+    if my_name not in designer_name_to_id and my_id:
+        designer_name_to_id[my_name] = str(my_id)
+    id_to_designer_name = {v: k for k, v in designer_name_to_id.items()}
+
+    col_form, col_board = st.columns([1, 1.8], gap="large")
+
+    # ================= 左側：新增預約表單 =================
+    with col_form:
+        with st.container(border=True):
+            st.markdown("#### ➕ 新增預約時段")
+
+            # 負責設計師選擇（BOSS 可幫任何人排程；設計師鎖定自己）
+            if role in ("admin", "developer") and designer_name_to_id:
+                selected_designer_name = st.selectbox(
+                    "負責設計師",
+                    options=list(designer_name_to_id.keys()),
+                    index=list(designer_name_to_id.keys()).index(my_name) if my_name in designer_name_to_id else 0,
+                )
+                target_designer_id = designer_name_to_id[selected_designer_name]
+            else:
+                st.text_input("負責設計師", value=my_name, disabled=True)
+                target_designer_id = my_id
+
+            selected_contact_label = st.selectbox("選擇現有 LINE 客戶（自動啟用前一天提醒）", options=list(contact_choices.keys()))
+            picked_contact = contact_choices[selected_contact_label]
+
+            default_client_name = picked_contact["name"] if picked_contact else ""
+            client_name = st.text_input("預約人名 *", value=default_client_name, placeholder="請輸入客戶姓名")
+
+            service_item = st.selectbox(
+                "預約項目 *",
+                options=["現場丈量", "門市初步諮詢", "平面配置圖討論", "3D 渲染與材質確認", "工程報價與簽約", "完工驗收 / 其他"],
+            )
+
+            appt_date = st.date_input("預約日期 *", value=date.today() + timedelta(days=1))
+            t_col1, t_col2 = st.columns(2)
+            with t_col1:
+                start_t = st.time_input("開始時間 *", value=time(14, 0), step=1800)
+            with t_col2:
+                end_t = st.time_input("結束時間 *", value=time(15, 30), step=1800)
+
+            location_note = st.text_input("地點 / 備註", placeholder="例如：台中西屯門市 / 客戶新家現場")
+
+            if st.button("確認建立預約", type="primary", use_container_width=True):
+                if not client_name.strip():
+                    st.error("請輸入預約客戶姓名！")
+                elif end_t <= start_t:
+                    st.error("結束時間必須晚於開始時間！")
+                else:
+                    start_dt = datetime.combine(appt_date, start_t, tzinfo=tw_tz)
+                    end_dt = datetime.combine(appt_date, end_t, tzinfo=tw_tz)
+
+                    # 撞期防呆檢查：確認該設計師在同時段沒有其他「已預約」行程
+                    conflict_res = (
+                        supabase.table("appointments")
+                        .select("id, client_name, service_item, start_time, end_time")
+                        .eq("designer_id", target_designer_id)
+                        .eq("status", "已預約")
+                        .lt("start_time", end_dt.isoformat())
+                        .gt("end_time", start_dt.isoformat())
+                        .execute()
+                    )
+                    if conflict_res.data:
+                        c_item = conflict_res.data[0]
+                        st.error(f"⚠️ 時段衝突！該設計師此時段已有「{c_item['client_name']} - {c_item['service_item']}」預約。")
+                    else:
+                        insert_data = {
+                            "designer_id": target_designer_id,
+                            "line_user_id": picked_contact["line_user_id"] if picked_contact else None,
+                            "client_name": client_name.strip(),
+                            "service_item": service_item,
+                            "start_time": start_dt.isoformat(),
+                            "end_time": end_dt.isoformat(),
+                            "location_note": location_note.strip(),
+                            "status": "已預約",
+                            "reminder_sent": False,
+                        }
+                        supabase.table("appointments").insert(insert_data).execute()
+                        st.success("✅ 預約建立成功！系統將於前一天自動發送 LINE 提醒。")
+                        st.rerun()
+
+    # ================= 右側：行事曆計畫總覽 =================
+    with col_board:
+        f_col1, f_col2, f_col3 = st.columns([1.2, 1.2, 1])
+        with f_col1:
+            view_range = st.selectbox("檢視範圍", options=["未來 7 天", "今日行程", "本月全部", "全部歷史紀錄"], index=0)
+        with f_col2:
+            if role in ("admin", "developer"):
+                filter_options = ["全部人員（BOSS 全覽）"] + list(designer_name_to_id.keys())
+                selected_filter = st.selectbox("篩選人員", options=filter_options, index=0)
+            else:
+                st.text_input("檢視權限", value=f"個人行事曆（{my_name}）", disabled=True)
+                selected_filter = my_name
+        with f_col3:
+            status_filter = st.selectbox("狀態篩選", options=["僅看已預約", "全部狀態"], index=0)
+
+        # 組合查詢條件
+        query = supabase.table("appointments").select("*").order("start_time", desc=False)
+
+        # 權限資料隔離
+        if role not in ("admin", "developer"):
+            query = query.eq("designer_id", my_id)
+        elif selected_filter != "全部人員（BOSS 全覽）":
+            query = query.eq("designer_id", designer_name_to_id[selected_filter])
+
+        # 日期範圍篩選
+        now_tw = datetime.now(tw_tz)
+        today_start = now_tw.replace(hour=0, minute=0, second=0, microsecond=0)
+        if view_range == "今日行程":
+            query = query.gte("start_time", today_start.isoformat()).lt("start_time", (today_start + timedelta(days=1)).isoformat())
+        elif view_range == "未來 7 天":
+            query = query.gte("start_time", today_start.isoformat()).lt("start_time", (today_start + timedelta(days=7)).isoformat())
+        elif view_range == "本月全部":
+            month_start = today_start.replace(day=1)
+            next_month = (month_start + timedelta(days=32)).replace(day=1)
+            query = query.gte("start_time", month_start.isoformat()).lt("start_time", next_month.isoformat())
+
+        if status_filter == "僅看已預約":
+            query = query.eq("status", "已預約")
+
+        appts = query.execute().data or []
+
+        if not appts:
+            st.info("📭 目前篩選條件下尚無預約行程。")
+        else:
+            st.caption(f"共找到 **{len(appts)}** 筆預約計畫")
+            for appt in appts:
+                s_dt = datetime.fromisoformat(appt["start_time"]).astimezone(tw_tz)
+                e_dt = datetime.fromisoformat(appt["end_time"]).astimezone(tw_tz)
+                date_label = s_dt.strftime("%Y/%m/%d (%a)")
+                time_span = f"{s_dt.strftime('%H:%M')} - {e_dt.strftime('%H:%M')}"
+                d_name = id_to_designer_name.get(str(appt.get("designer_id")), "設計師")
+
+                # 提醒狀態標籤
+                if not appt.get("line_user_id"):
+                    remind_badge = "⚪ 未綁定 LINE（無自動提醒）"
+                elif appt.get("reminder_sent"):
+                    remind_badge = "🟢 明日 LINE 提醒已發送"
+                else:
+                    remind_badge = "🔔 排程中（前一天自動提醒）"
+
+                with st.container(border=True):
+                    top_c1, top_c2 = st.columns([3, 1])
+                    with top_c1:
+                        st.markdown(f"**🗓 {date_label} ｜ ⏰ {time_span}**　`{appt['service_item']}`")
+                        loc_txt = f"　｜　📍 {appt['location_note']}" if appt.get("location_note") else ""
+                        st.markdown(f"👤 客戶：**{appt['client_name']}**　｜　🧑‍🎨 負責：**{d_name}**{loc_txt}")
+                        st.caption(f"狀態：{appt['status']}　•　{remind_badge}")
+                    with top_c2:
+                        if appt["status"] == "已預約":
+                            if st.button("✅ 完成", key=f"done_{appt['id']}", use_container_width=True):
+                                supabase.table("appointments").update({"status": "已完成"}).eq("id", appt["id"]).execute()
+                                st.rerun()
+                            if st.button("❌ 取消", key=f"cancel_{appt['id']}", use_container_width=True):
+                                supabase.table("appointments").update({"status": "已取消"}).eq("id", appt["id"]).execute()
+                                st.rerun()
 
 # ==========================================
 # 🚀 11. 主流程（三層權限動態分頁控制）
