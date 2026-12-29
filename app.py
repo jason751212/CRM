@@ -1,13 +1,16 @@
-import asyncio
-import random
+import io
+import json
 import uuid
+import random
+import qrcode
+import asyncio
+import mimetypes
 import pandas as pd
+import urllib.error
+import urllib.parse
+import urllib.request
 import streamlit as st
 from supabase import Client, create_client
-import json
-import mimetypes
-import urllib.request
-import urllib.error
 from datetime import datetime, timezone, timedelta
 
 TAIPEI_TZ = timezone(timedelta(hours=8))
@@ -182,6 +185,8 @@ def fmt_time(ts) -> str:
 # ==========================================
 # 🏦 1. Supabase 連線初始化
 # ==========================================
+
+LINE_OA_ID = "@798pcbua"
 try:
     SUPABASE_URL = st.secrets["SUPABASE_URL"]
     SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
@@ -412,7 +417,83 @@ def fetch_designer_contacts_cached(user_id: str, role: str) -> list:
 def clear_contacts_cache():
     """在更新狀態、標籤、已讀、發送訊息後呼叫，確保資料立刻最新"""
     fetch_designer_contacts_cached.clear()
+# ==========================================
+# 📥 3.5. 模擬Qr Code客源分流
+# ==========================================
+def _make_qr_bytes(url: str) -> bytes:
+    qr = qrcode.QRCode(
+        version=1,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=10,
+        border=2,
+    )
+    qr.add_data(url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="#2C3E35", back_color="#FFFFFF")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
+def render_qr_generator_demo():
+    st.subheader("🔗 多渠道導流 QR Code 測試牆（DEMO 專用）")
+    st.caption("請不同測試人員分別掃描下方 4 組 QR Code 並送出預帶訊息，系統將自動寫入對應進件來源與標籤。")
+
+    # 預設 4 大導流渠道設定
+    presets = [
+        {
+            "title": "📘 FB 廣告導流",
+            "utm": "FB廣告",
+            "tag": "線上廣告客",
+            "msg": "您好！我從 Facebook 廣告看到愛沐家居，想了解最新優惠！",
+        },
+        {
+            "title": "📸 IG 限動導流",
+            "utm": "IG限動",
+            "tag": "社群風格客",
+            "msg": "哈囉！我在 IG 看到你們的北歐風設計，想諮詢預約！",
+        },
+        {
+            "title": "🏠 實體門市立牌",
+            "utm": "實體門市",
+            "tag": "門市來店客",
+            "msg": "您好！我人現在在愛沐門市現場，想領取專屬迎賓禮！",
+        },
+        {
+            "title": "🎪 家具展場活動",
+            "utm": "家具展場",
+            "tag": "展場專案客",
+            "msg": "您好！我在展場攤位掃碼，想預約設計師免費丈量！",
+        },
+    ]
+
+    cols = st.columns(4)
+    for idx, item in enumerate(presets):
+        with cols[idx]:
+            with st.container(border=True):
+                st.markdown(f"#### {item['title']}")
+                utm_val = st.text_input("進件來源", value=item["utm"], key=f"qr_utm_{idx}")
+                tag_val = st.text_input("自動標籤", value=item["tag"], key=f"qr_tag_{idx}")
+                msg_val = st.text_area("預帶訊息", value=item["msg"], height=80, key=f"qr_msg_{idx}")
+
+                if utm_val.strip():
+                    tag_part = f" #{tag_val.strip()}" if tag_val.strip() else ""
+                    prefill_text = f"【來源：{utm_val.strip()}{tag_part}】{msg_val.strip()}"
+                    encoded_text = urllib.parse.quote(prefill_text)
+                    tracking_url = f"https://line.me{LINE_OA_ID}/?{encoded_text}"
+
+                    qr_bytes = _make_qr_bytes(tracking_url)
+                    st.image(qr_bytes, use_container_width=True)
+
+                    st.download_button(
+                        label=f"⬇️ 下載 {utm_val.strip()} QR",
+                        data=qr_bytes,
+                        file_name=f"AmourCRM_QR_{utm_val.strip()}.png",
+                        mime="image/png",
+                        use_container_width=True,
+                        key=f"qr_dl_{idx}",
+                    )
+                    with st.expander("查看追蹤短網址"):
+                        st.code(tracking_url, language="text")
 # ==========================================
 # 📥 4. 模擬 FastAPI 非同步去重中樞
 # ==========================================
