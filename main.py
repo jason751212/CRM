@@ -14,6 +14,7 @@ from linebot.v3.webhooks import (
 )
 app = FastAPI()
 
+TW_TZ = timezone(timedelta(hours=8))
 # 讀取環境變數
 channel_secret = os.getenv("LINE_CHANNEL_SECRET", "")
 channel_access_token = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "")
@@ -158,7 +159,70 @@ def handle_follow(event):
         line_bot_api = MessagingApi(api_client)
         ensure_contact_exists(line_bot_api, event.source.user_id)
         print(f"👋 新客加入好友已建檔: {event.source.user_id}", flush=True)
+from datetime import datetime, timedelta, timezone
+from linebot.v3.messaging import PushMessageRequest, TextMessage
 
+# 處理預約提醒
+def process_tomorrow_appointment_reminders():
+    """掃描明天所有未提醒的預約，並透過 LINE 主動發送提醒給客戶"""
+    now_tw = datetime.now(TW_TZ)
+    tomorrow_start_tw = (now_tw + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    tomorrow_end_tw = tomorrow_start_tw + timedelta(days=1)
+
+    # 轉為 ISO 格式查詢 Supabase
+    res = (
+        supabase.table("appointments")
+        .select("*, users(name)")
+        .eq("status", "已預約")
+        .eq("reminder_sent", False)
+        .gte("start_time", tomorrow_start_tw.isoformat())
+        .lt("start_time", tomorrow_end_tw.isoformat())
+        .execute()
+    )
+
+    sent_count = 0
+    with ApiClient(configuration) as api_client:
+        line_bot_api = MessagingApi(api_client)
+        for appt in res.data or []:
+            line_uid = appt.get("line_user_id")
+            if not line_uid:
+                continue  # 若為純手動輸入無綁定 LINE 的客戶則略過推播
+
+            # 轉換為台灣時間顯示
+            dt_tw = datetime.fromisoformat(appt["start_time"]).astimezone(TW_TZ)
+            time_str = dt_tw.strftime("%m/%d (%a) %H:%M")
+            designer_name = (appt.get("users") or {}).get("name", "專屬設計師")
+            loc_info = f"\n📍 地點：{appt['location_note']}" if appt.get("location_note") else ""
+
+            msg_text = (
+                f"【愛沐家居｜預約貼心提醒】\n"
+                f"{appt['client_name']} 您好！提醒您明天有一場預約行程：\n\n"
+                f"🗓 時間：{time_str}\n"
+                f"📋 項目：{appt['service_item']}\n"
+                f"👤 負責人員：{designer_name}{loc_info}\n\n"
+                f"期待與您見面！如需調整時間請直接回覆訊息與我們聯繫。"
+            )
+
+            try:
+                line_bot_api.push_message(
+                    PushMessageRequest(
+                        to=line_uid,
+                        messages=[TextMessage(text=msg_text)]
+                    )
+                )
+                # 標記已發送，並同步寫入對話紀錄讓設計師在前台看得到
+                supabase.table("appointments").update({"reminder_sent": True}).eq("id", appt["id"]).execute()
+                supabase.table("messages").insert({
+                    "line_message_id": f"sys_remind_{appt['id']}",
+                    "line_user_id": line_uid,
+                    "sender_type": "staff",
+                    "message_text": f"[系統自動預約提醒]\n{msg_text}"
+                }).execute()
+                sent_count += 1
+            except Exception as e:
+                print(f"提醒發送失敗 ({appt['id']}): {e}")
+
+    return {"status": "ok", "reminders_sent": sent_count}
 #  處理QR code客源分流
 def parse_and_apply_tracking(line_user_id: str, raw_text: str) -> str:
     """
