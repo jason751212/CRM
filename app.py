@@ -5,6 +5,7 @@ import uuid
 import random
 import qrcode
 import asyncio
+import calendar
 import mimetypes
 import pandas as pd
 import urllib.error
@@ -1553,10 +1554,99 @@ def render_tab_automation():
 #預約系統
 def _is_valid_uuid(val: str) -> bool:
     return bool(re.match(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", str(val or "")))
+def _render_monthly_calendar_grid(appts: list, year: int, month: int, id_to_designer_name: dict, is_boss_all_view: bool):
+    """使用原生 HTML/CSS 渲染北歐風互動感月曆圖表，顯示每日預約時段與客戶"""
+    tw_tz = timezone(timedelta(hours=8))
+    today_tw = datetime.now(tw_tz).date()
+
+    # 為不同設計師分配柔和的北歐風色塊（方便 BOSS 一眼區分）
+    palette = [
+        ("#E6F0EC", "#2E5A44"),  # 鼠尾草綠
+        ("#E8EEF5", "#2C4D75"),  # 霧霾藍
+        ("#F5EDE4", "#7A4E2D"),  # 暖陶土
+        ("#EFEAF4", "#553C7B"),  # 薰衣草紫
+        ("#F4EAEB", "#7A363D"),  # 乾燥玫瑰
+    ]
+    designer_ids = sorted(list({str(a.get("designer_id")) for a in appts if a.get("designer_id")}))
+    color_map = {did: palette[i % len(palette)] for i, did in enumerate(designer_ids)}
+
+    # 依日期分組該月預約
+    events_by_day = {}
+    for appt in appts:
+        s_dt = datetime.fromisoformat(appt["start_time"]).astimezone(tw_tz)
+        if s_dt.year == year and s_dt.month == month:
+            events_by_day.setdefault(s_dt.day, []).append((s_dt, appt))
+
+    # 週日為一週第一天，生成月曆矩陣
+    cal = calendar.Calendar(firstweekday=6)
+    month_days = cal.monthdayscalendar(year, month)
+    weekdays = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"]
+
+    html = [
+        """
+        <style>
+        .amour-cal-table { width: 100%; border-collapse: collapse; table-layout: fixed; background: #FFFFFF; border-radius: 10px; overflow: hidden; border: 1px solid #E2DDD5; margin-bottom: 16px; }
+        .amour-cal-table th { background: #F2EFE9; color: #3A4D39; font-size: 13px; font-weight: 600; padding: 8px 4px; text-align: center; border-bottom: 1px solid #E2DDD5; }
+        .amour-cal-table td { height: 96px; vertical-align: top; border: 1px solid #ECE8E0; padding: 5px; background: #FAF9F6; }
+        .amour-cal-table td.empty-day { background: #F4F2ED; }
+        .amour-cal-table td.today-cell { background: #F0F7F4; border: 1.5px solid #6B8E78; }
+        .day-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+        .day-num { font-size: 13px; font-weight: 700; color: #4A4A4A; }
+        .today-badge { background: #6B8E78; color: #FFF; font-size: 10px; padding: 1px 5px; border-radius: 8px; }
+        .count-pill { font-size: 10px; color: #5C7A67; font-weight: 600; }
+        .appt-chip { font-size: 11px; line-height: 1.25; padding: 2px 5px; border-radius: 4px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+        </style>
+        <table class="amour-cal-table">
+        <thead><tr>
+        """
+    ]
+    for wd in weekdays:
+        html.append(f"<th>{wd}</th>")
+    html.append("</tr></thead><tbody>")
+
+    for week in month_days:
+        html.append("<tr>")
+        for day_num in week:
+            if day_num == 0:
+                html.append('<td class="empty-day"></td>')
+                continue
+
+            cell_date = date(year, month, day_num)
+            is_today = (cell_date == today_tw)
+            td_class = ' class="today-cell"' if is_today else ""
+            day_events = sorted(events_by_day.get(day_num, []), key=lambda x: x[0])
+
+            today_tag = '<span class="today-badge">今天</span>' if is_today else ""
+            count_tag = f'<span class="count-pill">{len(day_events)}場</span>' if day_events else ""
+
+            chips_html = []
+            # 格子內最多顯示 3 筆，超過顯示 "+N 筆"
+            for s_dt, appt in day_events[:3]:
+                bg_c, txt_c = color_map.get(str(appt.get("designer_id")), ("#E6F0EC", "#2E5A44"))
+                t_str = s_dt.strftime("%H:%M")
+                d_prefix = f"[{id_to_designer_name.get(str(appt.get('designer_id')), '')[:2]}] " if is_boss_all_view else ""
+                label = f"{t_str} {d_prefix}{appt['client_name']}"
+                chips_html.append(
+                    f'<div class="appt-chip" style="background:{bg_c}; color:{txt_c};" title="{label} - {appt["service_item"]}">{label}</div>'
+                )
+            if len(day_events) > 3:
+                chips_html.append(f'<div style="font-size:10px; color:#777; text-align:right;">+{len(day_events)-3} 筆...</div>')
+
+            html.append(
+                f"<td{td_class}>"
+                f'<div class="day-header"><span class="day-num">{day_num}</span>{today_tag}{count_tag}</div>'
+                f"{''.join(chips_html)}"
+                f"</td>"
+            )
+        html.append("</tr>")
+
+    html.append("</tbody></table>")
+    st.markdown("".join(html), unsafe_allow_html=True)
+
 
 def render_tab_calendar(current_user: dict, user_options: dict):
     """
-    預約行事曆模組（修復 admin/developer 切換時 UUID 查詢報錯）：
+    預約行事曆模組（含月曆視覺圖表 + 行程明細卡片）：
     - designer: 僅能查看與建立個人預約行程，客戶下拉選單僅顯示「指派給該設計師」的客戶
     - admin / developer: 可查看全公司行程總覽，代為排程時客戶清單會隨所選設計師動態過濾
     """
@@ -1566,7 +1656,7 @@ def render_tab_calendar(current_user: dict, user_options: dict):
     my_id = str(current_user.get("id") or "")
     my_name = current_user.get("name", "我")
 
-    # 直接從 users 表讀取所有人員（確保名稱與 UUID 100% 精準對應，不受 user_options 格式影響）
+    # 直接從 users 表讀取所有人員（確保名稱與 UUID 100% 精準對應）
     users_res = supabase.table("users").select("id, name, role").execute()
     all_users = users_res.data or []
     designer_name_to_id = {u["name"]: str(u["id"]) for u in all_users if _is_valid_uuid(u.get("id"))}
@@ -1574,28 +1664,22 @@ def render_tab_calendar(current_user: dict, user_options: dict):
         designer_name_to_id[my_name] = my_id
     id_to_designer_name = {v: k for k, v in designer_name_to_id.items()}
 
-    col_form, col_board = st.columns([1, 1.8], gap="large")
+    col_form, col_board = st.columns([1, 2.1], gap="large")
 
     # ================= 左側：新增預約表單 =================
     with col_form:
         with st.container(border=True):
             st.markdown("#### ➕ 新增預約時段")
 
-            # 1. 先決定負責設計師（BOSS 可選任何人；設計師鎖定自己）
             if role in ("admin", "developer") and designer_name_to_id:
                 names_list = list(designer_name_to_id.keys())
                 default_idx = names_list.index(my_name) if my_name in names_list else 0
-                selected_designer_name = st.selectbox(
-                    "負責設計師",
-                    options=names_list,
-                    index=default_idx,
-                )
+                selected_designer_name = st.selectbox("負責設計師", options=names_list, index=default_idx)
                 target_designer_id = designer_name_to_id[selected_designer_name]
             else:
                 st.text_input("負責設計師", value=my_name, disabled=True)
                 target_designer_id = my_id
 
-            # 2. 依 target_designer_id 過濾，只撈取「指派給該設計師」的專屬客戶
             contact_list = []
             if _is_valid_uuid(target_designer_id):
                 contacts_res = (
@@ -1611,9 +1695,9 @@ def render_tab_calendar(current_user: dict, user_options: dict):
             for c in contact_list:
                 label = f"{c.get('name') or '未命名客戶'} ({c['line_user_id'][:8]}...)"
                 contact_choices[label] = {"line_user_id": c["line_user_id"], "name": c.get("name") or "客戶"}
-                
+
             selected_contact_label = st.selectbox(
-                f"選擇專屬 LINE 客戶（共 {len(contact_list)} 位，自動啟用前一天提醒）",
+                f"選擇專屬 LINE 客戶（共 {len(contact_list)} 位）",
                 options=list(contact_choices.keys()),
             )
             picked_contact = contact_choices[selected_contact_label]
@@ -1644,7 +1728,6 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                     start_dt = datetime.combine(appt_date, start_t, tzinfo=tw_tz)
                     end_dt = datetime.combine(appt_date, end_t, tzinfo=tw_tz)
 
-                    # 撞期防呆檢查
                     conflict_res = (
                         supabase.table("appointments")
                         .select("id, client_name, service_item, start_time, end_time")
@@ -1673,52 +1756,86 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                         st.success("✅ 預約建立成功！系統將於前一天自動發送 LINE 提醒。")
                         st.rerun()
 
-    # ================= 右側：行事曆計畫總覽 =================
+    # ================= 右側：互動月曆圖表 ＋ 行程明細 =================
     with col_board:
-        f_col1, f_col2, f_col3 = st.columns([1.2, 1.2, 1])
-        with f_col1:
-            view_range = st.selectbox("檢視範圍", options=["未來 7 天", "今日行程", "本月全部", "全部歷史紀錄"], index=0)
-        with f_col2:
+        now_tw = datetime.now(tw_tz)
+        if "cal_year" not in st.session_state:
+            st.session_state.cal_year = now_tw.year
+        if "cal_month" not in st.session_state:
+            st.session_state.cal_month = now_tw.month
+
+        # 頂部控制列：月份切換 ＋ 人員權限篩選
+        nav_c1, nav_c2, nav_c3, nav_c4 = st.columns([0.6, 1.1, 0.6, 1.5])
+        with nav_c1:
+            if st.button("◀ 上月", use_container_width=True):
+                if st.session_state.cal_month == 1:
+                    st.session_state.cal_month = 12
+                    st.session_state.cal_year -= 1
+                else:
+                    st.session_state.cal_month -= 1
+                st.rerun()
+        with nav_c2:
+            st.markdown(f"{st.session_state.cal_year} 年 {st.session_state.cal_month} 月", unsafe_allow_html=True)
+        with nav_c3:
+            if st.button("下月 ▶", use_container_width=True):
+                if st.session_state.cal_month == 12:
+                    st.session_state.cal_month = 1
+                    st.session_state.cal_year += 1
+                else:
+                    st.session_state.cal_month += 1
+                st.rerun()
+        with nav_c4:
             if role in ("admin", "developer"):
                 filter_options = ["全部人員（BOSS 全覽）"] + list(designer_name_to_id.keys())
-                selected_filter = st.selectbox("篩選人員", options=filter_options, index=0)
+                selected_filter = st.selectbox("篩選人員", options=filter_options, index=0, label_visibility="collapsed")
             else:
-                st.text_input("檢視權限", value=f"個人行事曆（{my_name}）", disabled=True)
+                st.text_input("檢視權限", value=f"個人行事曆（{my_name}）", disabled=True, label_visibility="collapsed")
                 selected_filter = my_name
-        with f_col3:
-            status_filter = st.selectbox("狀態篩選", options=["僅看已預約", "全部狀態"], index=0)
 
-        query = supabase.table("appointments").select("*").order("start_time", desc=False)
-
-        if role not in ("admin", "developer"):
-            query = query.eq("designer_id", my_id)
-        elif selected_filter != "全部人員（BOSS 全覽）":
-            query = query.eq("designer_id", designer_name_to_id[selected_filter])
-
-        now_tw = datetime.now(tw_tz)
-        today_start = now_tw.replace(hour=0, minute=0, second=0, microsecond=0)
-        if view_range == "今日行程":
-            query = query.gte("start_time", today_start.isoformat()).lt("start_time", (today_start + timedelta(days=1)).isoformat())
-        elif view_range == "未來 7 天":
-            query = query.gte("start_time", today_start.isoformat()).lt("start_time", (today_start + timedelta(days=7)).isoformat())
-        elif view_range == "本月全部":
-            month_start = today_start.replace(day=1)
-            next_month = (month_start + timedelta(days=32)).replace(day=1)
-            query = query.gte("start_time", month_start.isoformat()).lt("start_time", next_month.isoformat())
-
-        if status_filter == "僅看已預約":
-            query = query.eq("status", "已預約")
-
-        appts = query.execute().data or []
-
-        if not appts:
-            st.info("📭 目前篩選條件下尚無預約行程。")
+        # 查詢當月全部有效預約（用於繪製月曆圖表）
+        month_start = datetime(st.session_state.cal_year, st.session_state.cal_month, 1, tzinfo=tw_tz)
+        if st.session_state.cal_month == 12:
+            next_month_start = datetime(st.session_state.cal_year + 1, 1, 1, tzinfo=tw_tz)
         else:
-            st.caption(f"共找到 **{len(appts)}** 筆預約計畫")
-            for appt in appts:
+            next_month_start = datetime(st.session_state.cal_year, st.session_state.cal_month + 1, 1, tzinfo=tw_tz)
+
+        cal_query = (
+            supabase.table("appointments")
+            .select("*")
+            .neq("status", "已取消")
+            .gte("start_time", month_start.isoformat())
+            .lt("start_time", next_month_start.isoformat())
+            .order("start_time", desc=False)
+        )
+
+        is_boss_all_view = False
+        if role not in ("admin", "developer"):
+            cal_query = cal_query.eq("designer_id", my_id)
+        elif selected_filter != "全部人員（BOSS 全覽）":
+            cal_query = cal_query.eq("designer_id", designer_name_to_id[selected_filter])
+        else:
+            is_boss_all_view = True
+
+        month_appts = cal_query.execute().data or []
+
+        # 1. 渲染月曆視覺圖表
+        _render_monthly_calendar_grid(
+            month_appts,
+            st.session_state.cal_year,
+            st.session_state.cal_month,
+            id_to_designer_name,
+            is_boss_all_view,
+        )
+
+        # 2. 下方緊接該月行程明細與操作卡片
+        st.markdown(f"##### 📋 {st.session_state.cal_month} 月預約明細（共 {len(month_appts)} 筆）")
+        if not month_appts:
+            st.info("📭 本月目前尚無預約行程。")
+        else:
+            for appt in month_appts:
                 s_dt = datetime.fromisoformat(appt["start_time"]).astimezone(tw_tz)
                 e_dt = datetime.fromisoformat(appt["end_time"]).astimezone(tw_tz)
-                date_label = s_dt.strftime("%Y/%m/%d (%a)")
+                date_label = s_dt.strftime("%m/%d (%a)")
                 time_span = f"{s_dt.strftime('%H:%M')} - {e_dt.strftime('%H:%M')}"
                 d_name = id_to_designer_name.get(str(appt.get("designer_id")), "設計師")
 
@@ -1730,11 +1847,11 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                     remind_badge = "🔔 排程中（前一天自動提醒）"
 
                 with st.container(border=True):
-                    top_c1, top_c2 = st.columns([3, 1])
+                    top_c1, top_c2 = st.columns([3.2, 1])
                     with top_c1:
-                        st.markdown(f"**🗓 {date_label} ｜ ⏰ {time_span}**　`{appt['service_item']}`")
+                        st.markdown(f"🗓 {date_label} ｜ ⏰ {time_span}　{appt['service_item']}")
                         loc_txt = f"　｜　📍 {appt['location_note']}" if appt.get("location_note") else ""
-                        st.markdown(f"👤 客戶：**{appt['client_name']}**　｜　🧑‍🎨 負責：**{d_name}**{loc_txt}")
+                        st.markdown(f"👤 客戶：{appt['client_name']}　｜　🧑‍🎨 負責：{d_name}{loc_txt}")
                         st.caption(f"狀態：{appt['status']}　•　{remind_badge}")
                     with top_c2:
                         if appt["status"] == "已預約":
@@ -1744,7 +1861,6 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                             if st.button("❌ 取消", key=f"cancel_{appt['id']}", use_container_width=True):
                                 supabase.table("appointments").update({"status": "已取消"}).eq("id", appt["id"]).execute()
                                 st.rerun()
-
 # ==========================================
 # 🚀 11. 主流程（三層權限動態分頁控制）
 # ==========================================
