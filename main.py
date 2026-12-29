@@ -189,15 +189,17 @@ def parse_and_apply_tracking(line_user_id: str, raw_text: str) -> str:
         supabase.table("contacts").update(update_payload).eq("line_user_id", line_user_id).execute()
 
     return clean_text
-user_text = parse_and_apply_tracking(line_user_id, event.message.text)
-
 # 1. 處理純文字訊息
 @handler.add(MessageEvent, message=TextMessageContent)
 def handle_text_message(event):
     with ApiClient(configuration) as api_client:
         line_bot_api = MessagingApi(api_client)
-        save_message_to_db(line_bot_api, event.source.user_id, event.message.id, event.message.text, is_text=True)
-
+        # 1. 先解析出乾淨訊息（若為新客，此時 update 不會報錯；若為舊客則直接更新來源）
+        clean_text = parse_and_apply_tracking(event.source.user_id, event.message.text)
+        # 2. 寫入資料庫（確保新客戶的 contacts 紀錄已建立）
+        save_message_to_db(line_bot_api, event.source.user_id, event.message.id, clean_text, is_text=True)
+        # 3. 再次執行歸因更新（確保剛建檔的新客也能立刻寫入 utm_source 與 tags）
+        parse_and_apply_tracking(event.source.user_id, event.message.text)
 
 # 2. 處理貼圖訊息
 @handler.add(MessageEvent, message=StickerMessageContent)
