@@ -223,6 +223,93 @@ def process_tomorrow_appointment_reminders():
                 print(f"提醒發送失敗 ({appt['id']}): {e}")
 
     return {"status": "ok", "reminders_sent": sent_count}
+
+def run_appointment_reminders_with_rule() -> int:
+    """讀取 automation_rules 的預約提醒規則，掃描明日未提醒預約並發送 LINE 訊息"""
+    # 1. 取得前台設定的預約提醒劇本
+    rule_res = (
+        supabase.table("automation_rules")
+        .select("*")
+        .eq("target_status", "APPOINTMENT_REMINDER")
+        .limit(1)
+        .execute()
+    )
+    if not rule_res.data:
+        return 0
+
+    rule = rule_res.data[0]
+    if not rule.get("is_active"):
+        return 0  # 若管理員在後台關閉開關則不執行
+
+    rule_id = rule["id"]
+    template = rule["message_template"]
+
+    # 2. 計算台灣時間「明天 00:00 ~ 23:59」區間
+    now_tw = datetime.now(TW_TZ)
+    tomorrow_start = (now_tw + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    tomorrow_end = tomorrow_start + timedelta(days=1)
+
+    appts_res = (
+        supabase.table("appointments")
+        .select("*, users(name)")
+        .eq("status", "已預約")
+        .eq("reminder_sent", False)
+        .gte("start_time", tomorrow_start.isoformat())
+        .lt("start_time", tomorrow_end.isoformat())
+        .execute()
+    )
+
+    sent_count = 0
+    with ApiClient(configuration) as api_client:
+        line_bot_api = MessagingApi(api_client)
+        for appt in appts_res.data or []:
+            line_uid = appt.get("line_user_id")
+            if not line_uid:
+                continue
+
+            dt_tw = datetime.fromisoformat(appt["start_time"]).astimezone(TW_TZ)
+            time_str = dt_tw.strftime("%m/%d %H:%M")
+            designer_name = (appt.get("users") or {}).get("name", "專屬設計師")
+            location_str = appt.get("location_note") or "門市 / 原約定地點"
+
+            # 套用前台可自訂的話術模板
+            msg_text = (
+                template.replace("{name}", appt.get("client_name", "貴賓"))
+                .replace("{time}", time_str)
+                .replace("{item}", appt.get("service_item", "預約諮詢"))
+                .replace("{designer}", designer_name)
+                .replace("{location}", location_str)
+            )
+
+            try:
+                line_bot_api.push_message(
+                    PushMessageRequest(
+                        to=line_uid,
+                        messages=[TextMessage(text=msg_text)]
+                    )
+                )
+                # 1. 標記該筆預約已提醒
+                supabase.table("appointments").update({"reminder_sent": True}).eq("id", appt["id"]).execute()
+
+                # 2. 寫入 messages 對話紀錄（讓設計師在 C 區看得到系統已發送提醒）
+                supabase.table("messages").insert({
+                    "line_message_id": f"sys_appt_{appt['id']}",
+                    "line_user_id": line_uid,
+                    "sender_type": "staff",
+                    "message_text": msg_text
+                }).execute()
+
+                # 3. 寫入 automation_logs 統計發送次數（使用 upsert 避免同一客戶多次預約時雙鍵衝突）
+                supabase.table("automation_logs").upsert(
+                    {"rule_id": rule_id, "line_user_id": line_uid},
+                    on_conflict="rule_id,line_user_id"
+                ).execute()
+
+                sent_count += 1
+            except Exception as e:
+                print(f"預約提醒發送失敗 ({appt['id']}): {e}")
+
+    return sent_count
 #  處理QR code客源分流
 def parse_and_apply_tracking(line_user_id: str, raw_text: str) -> str:
     """
@@ -340,16 +427,17 @@ def handle_file_message(event):
             save_message_to_db(line_bot_api, user_id, msg_id, f"[客戶傳送了檔案：{orig_filename}，但讀取失敗]", is_text=False)
 
 
-# 3. 定時自動化旅程掃描端點
+# 3. 定時自動化旅程與明日預約提醒掃描端點
 @app.get("/cron/run-journeys")
 async def run_automation_journeys(key: str = ""):
-    """定時掃描符合條件的客戶並發送 LINE 自動化跟進訊息"""
+    """定時掃描符合條件的客戶與明日預約行程，並發送 LINE 自動化跟進／提醒訊息"""
     if key != CRON_SECRET:
         raise HTTPException(status_code=401, detail="Invalid Cron Key")
     if not supabase:
         raise HTTPException(status_code=500, detail="Supabase not configured")
 
     now_utc = datetime.now(timezone.utc)
+    tw_tz = timezone(timedelta(hours=8))
     sent_summary = []
 
     try:
@@ -374,6 +462,73 @@ async def run_automation_journeys(key: str = ""):
                 target_status = rule["target_status"]
                 template = rule["message_template"]
 
+                # ================= 分支 A：明日預約前一天自動提醒 =================
+                if trigger == "appointment_reminder":
+                    now_tw = datetime.now(tw_tz)
+                    tomorrow_start = (now_tw + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                    tomorrow_end = tomorrow_start + timedelta(days=1)
+
+                    appts = (
+                        supabase.table("appointments")
+                        .select("*, users(name)")
+                        .eq("status", "已預約")
+                        .eq("reminder_sent", False)
+                        .gte("start_time", tomorrow_start.isoformat())
+                        .lt("start_time", tomorrow_end.isoformat())
+                        .execute()
+                        .data
+                        or []
+                    )
+
+                    for appt in appts:
+                        uid = appt.get("line_user_id") or ""
+                        if not uid.startswith("U"):
+                            continue
+
+                        dt_tw = datetime.fromisoformat(appt["start_time"]).astimezone(tw_tz)
+                        time_str = dt_tw.strftime("%m/%d %H:%M")
+                        designer_name = (appt.get("users") or {}).get("name", "專屬設計師")
+                        location_str = appt.get("location_note") or "門市 / 原約定地點"
+
+                        personalized_msg = (
+                            template.replace("{name}", appt.get("client_name", "貴賓"))
+                            .replace("{time}", time_str)
+                            .replace("{item}", appt.get("service_item", "預約諮詢"))
+                            .replace("{designer}", designer_name)
+                            .replace("{location}", location_str)
+                        )
+
+                        try:
+                            line_bot_api.push_message(
+                                PushMessageRequest(
+                                    to=uid,
+                                    messages=[TextMessage(text=personalized_msg)]
+                                )
+                            )
+                            # 標記該筆預約已發送前一天提醒
+                            supabase.table("appointments").update({"reminder_sent": True}).eq("id", appt["id"]).execute()
+
+                            # 寫入對話紀錄讓設計師在前台看得到
+                            supabase.table("messages").insert({
+                                "line_message_id": f"auto_appt_{appt['id']}",
+                                "line_user_id": uid,
+                                "sender_type": "staff",
+                                "message_text": f"📅 [預約提醒] {personalized_msg}"
+                            }).execute()
+
+                            # 統計發送人數（使用 upsert 避免同一客戶多次預約時雙鍵衝突）
+                            supabase.table("automation_logs").upsert(
+                                {"rule_id": rule_id, "line_user_id": uid},
+                                on_conflict="rule_id,line_user_id"
+                            ).execute()
+
+                            sent_summary.append({"rule": rule["rule_name"], "client": appt.get("client_name")})
+                        except Exception as push_err:
+                            print(f"❌ 預約提醒推播失敗 ({uid}): {push_err}", flush=True)
+
+                    continue  # 處理完預約提醒後直接換下一條規則，避免進入下方一般客戶迴圈
+
+                # ================= 分支 B：一般階段自動化跟進劇本 =================
                 for c in contacts:
                     uid = c["line_user_id"]
                     if not uid.startswith("U") or (rule_id, uid) in sent_pairs:
@@ -393,6 +548,8 @@ async def run_automation_journeys(key: str = ""):
                         last_dt = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
                         if now_utc - last_dt < timedelta(hours=delay_hrs):
                             continue
+                    else:
+                        continue  # 防呆：未知 trigger_type 不發送
 
                     personalized_msg = template.replace("{name}", c.get("name", "貴賓"))
                     try:
