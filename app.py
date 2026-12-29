@@ -1584,6 +1584,7 @@ else:
             "📥 A 區：公海派工": lambda: render_tab_assign(current_user, user_options),
             "💬 B 區：分流測試": lambda: render_tab_autoroute(fetch_contact_map()),
             "📱 C 區：客服工作台": lambda: render_tab_workspace(current_user),
+            "📅 預約行事曆": lambda: render_tab_calendar(current_user, user_options),
             "🔌 Ragic 連接器": lambda: render_tab_ragic(fetch_contact_map()),
             "📊 D 區：KPI 儀表板": render_admin_dashboard,
             "🤖 自動化旅程": render_tab_automation,
@@ -1593,13 +1594,17 @@ else:
         nav_map = {
             "📥 A 區：公海派工": lambda: render_tab_assign(current_user, user_options),
             "📱 C 區：客服工作台": lambda: render_tab_workspace(current_user),
+            "📅 預約行事曆": lambda: render_tab_calendar(current_user, user_options),
             "📊 D 區：KPI 儀表板": render_admin_dashboard,
             "🤖 自動化旅程": render_tab_automation,
+            "🔗 QR code測試分流": render_tab_qr_test,
         }
     else:
-        # 設計師只有 C 區，省去導覽列直接秒開工作台
-        render_tab_workspace(current_user)
-        nav_map = None
+        # 設計師開放「C 區工作台」與「個人預約行事曆」雙分頁切換
+        nav_map = {
+            "📱 C 區：客服工作台": lambda: render_tab_workspace(current_user),
+            "📅 預約行事曆": lambda: render_tab_calendar(current_user, user_options),
+        }
 
     if nav_map:
         selected_nav = st.segmented_control(
@@ -1610,4 +1615,5 @@ else:
         )
         if selected_nav:
             nav_map[selected_nav]()
+
 
