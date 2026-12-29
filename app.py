@@ -1499,16 +1499,24 @@ def render_tab_automation():
 
     if st.button("⚡ 立即執行一次排程掃描（Demo 測試用）", type="secondary"):
         try:
-            # 讀取環境變數或 Secrets 中的後端網址與 CRON_SECRET
-            backend_base = os.getenv("BACKEND_URL", st.secrets.get("BACKEND_URL", "https://onrender.com")).rstrip("/")
+            backend_base = os.getenv("BACKEND_URL", st.secrets.get("BACKEND_URL", "")).rstrip("/")
             cron_key = os.getenv("CRON_SECRET", st.secrets.get("CRON_SECRET", ""))
-            url = f"{backend_base}/cron/run-journeys?key={urllib.parse.quote(cron_key)}"
 
-            req = urllib.request.urlopen(url, timeout=15)
-            result = json.loads(req.read().decode("utf-8"))
-            st.success(f"✅ 掃描完成！本次共觸發發送 **{result.get('triggered_count', 0)}** 筆訊息。")
+            if not backend_base or backend_base == "https://onrender.com":
+                st.error("⚠️ 請先在 Streamlit Secrets 設定正確的 BACKEND_URL（您的 Render 專案網址）！")
+            else:
+                url = f"{backend_base}/cron/run-journeys?key={urllib.parse.quote(cron_key)}"
+                req = urllib.request.urlopen(url, timeout=20)
+                raw_body = req.read().decode("utf-8").strip()
+                if not raw_body:
+                    st.warning(f"⚠️ 後端回傳空白內容（HTTP {req.status}），請檢查 Render Logs。")
+                else:
+                    result = json.loads(raw_body)
+                    st.success(f"✅ 掃描完成！本次共觸發發送 **{result.get('triggered_count', 0)}** 筆訊息。")
+        except urllib.error.HTTPError as http_err:
+            st.error(f"❌ HTTP 錯誤 {http_err.code}：{http_err.read().decode('utf-8', errors='ignore')}")
         except Exception as e:
-            st.error(f"觸發掃描失敗：{e}")
+            st.error(f"❌ 觸發掃描失敗：{e}")
 
     st.markdown("---")
 
