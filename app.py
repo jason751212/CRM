@@ -434,11 +434,10 @@ def _make_qr_bytes(url: str) -> bytes:
     img.save(buf, format="PNG")
     return buf.getvalue()
 
-def render_qr_generator_demo():
-    st.subheader("🔗 多渠道導流 QR Code 測試牆（DEMO 專用）")
+def render_tab_qr_test():
+    st.subheader("🔗 QR code測試分流（多渠道導流牆）")
     st.caption("請不同測試人員分別掃描下方 4 組 QR Code 並送出預帶訊息，系統將自動寫入對應進件來源與標籤。")
 
-    # 預設 4 大導流渠道設定
     presets = [
         {
             "title": "📘 FB 廣告導流",
@@ -1588,6 +1587,7 @@ else:
             "🔌 Ragic 連接器": lambda: render_tab_ragic(fetch_contact_map()),
             "📊 D 區：KPI 儀表板": render_admin_dashboard,
             "🤖 自動化旅程": render_tab_automation,
+            "🔗 QR code測試分流": render_tab_qr_test,
         }
     elif role == "admin":
         nav_map = {
