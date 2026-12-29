@@ -819,7 +819,7 @@ def render_intake_table_and_assign(intakes: list, user_options: dict):
 
 
 def render_tab_assign(current_user, user_options: dict):
-    if current_user and current_user["role"] != "admin":
+    if current_user and current_user["role"] not in ["admin", "developer"]:
         st.warning(
             f"🔒 權限攔截：當前身分【{current_user['name']}】為設計師。"
             "新客首期「派工與指定負責人」僅限【主管 / 行政 (Admin)】執行。"
