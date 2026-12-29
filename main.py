@@ -468,9 +468,10 @@ async def run_automation_journeys(key: str = ""):
                     tomorrow_start = (now_tw + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
                     tomorrow_end = tomorrow_start + timedelta(days=1)
 
+                    # 改為直接查詢 appointments 與 users（避免 PostgREST 外鍵名稱不符導致查詢失敗）
                     appts = (
                         supabase.table("appointments")
-                        .select("*, users(name)")
+                        .select("*")
                         .eq("status", "已預約")
                         .eq("reminder_sent", False)
                         .gte("start_time", tomorrow_start.isoformat())
@@ -480,14 +481,17 @@ async def run_automation_journeys(key: str = ""):
                         or []
                     )
 
+                    users_data = supabase.table("users").select("id, name").execute().data or []
+                    user_name_map = {str(u["id"]): u["name"] for u in users_data}
+
                     for appt in appts:
-                        uid = appt.get("line_user_id") or ""
+                        uid = str(appt.get("line_user_id") or "").strip()
                         if not uid.startswith("U"):
                             continue
 
                         dt_tw = datetime.fromisoformat(appt["start_time"]).astimezone(tw_tz)
                         time_str = dt_tw.strftime("%m/%d %H:%M")
-                        designer_name = (appt.get("users") or {}).get("name", "專屬設計師")
+                        designer_name = user_name_map.get(str(appt.get("designer_id")), "專屬設計師")
                         location_str = appt.get("location_note") or "門市 / 原約定地點"
 
                         personalized_msg = (
@@ -505,10 +509,8 @@ async def run_automation_journeys(key: str = ""):
                                     messages=[TextMessage(text=personalized_msg)]
                                 )
                             )
-                            # 標記該筆預約已發送前一天提醒
                             supabase.table("appointments").update({"reminder_sent": True}).eq("id", appt["id"]).execute()
 
-                            # 寫入對話紀錄讓設計師在前台看得到
                             supabase.table("messages").insert({
                                 "line_message_id": f"auto_appt_{appt['id']}",
                                 "line_user_id": uid,
@@ -516,7 +518,6 @@ async def run_automation_journeys(key: str = ""):
                                 "message_text": f"📅 [預約提醒] {personalized_msg}"
                             }).execute()
 
-                            # 統計發送人數（使用 upsert 避免同一客戶多次預約時雙鍵衝突）
                             supabase.table("automation_logs").upsert(
                                 {"rule_id": rule_id, "line_user_id": uid},
                                 on_conflict="rule_id,line_user_id"
@@ -526,7 +527,7 @@ async def run_automation_journeys(key: str = ""):
                         except Exception as push_err:
                             print(f"❌ 預約提醒推播失敗 ({uid}): {push_err}", flush=True)
 
-                    continue  # 處理完預約提醒後直接換下一條規則，避免進入下方一般客戶迴圈
+                    continue
 
                 # ================= 分支 B：一般階段自動化跟進劇本 =================
                 for c in contacts:
