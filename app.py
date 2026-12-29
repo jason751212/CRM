@@ -477,7 +477,8 @@ def render_tab_qr_test():
                     tag_part = f" #{tag_val.strip()}" if tag_val.strip() else ""
                     prefill_text = f"【來源：{utm_val.strip()}{tag_part}】{msg_val.strip()}"
                     encoded_text = urllib.parse.quote(prefill_text)
-                    tracking_url = f"https://line.me{LINE_OA_ID}/?{encoded_text}"
+                    encoded_oa_id = urllib.parse.quote(LINE_OA_ID)  # 會自動將 @798pcbua 轉為 %40798pcbua
+                    tracking_url = f"https://line.me/R/oaMessage/{encoded_oa_id}/?{encoded_text}"
 
                     qr_bytes = _make_qr_bytes(tracking_url)
                     st.image(qr_bytes, use_container_width=True)
