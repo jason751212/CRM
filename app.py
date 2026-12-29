@@ -1705,10 +1705,18 @@ def render_tab_calendar(current_user: dict, user_options: dict):
                 target_designer_id = my_id
 
             contact_list = []
-            if _is_valid_uuid(target_designer_id):
+            if role in ("admin", "developer"):
                 contacts_res = (
                     supabase.table("contacts")
-                    .select("line_user_id, name")
+                    .select("line_user_id, name, assigned_designer_id")
+                    .order("last_message_at", desc=True)
+                    .execute()
+                )
+                contact_list = contacts_res.data or []
+            elif _is_valid_uuid(target_designer_id):
+                contacts_res = (
+                    supabase.table("contacts")
+                    .select("line_user_id, name, assigned_designer_id")
                     .eq("assigned_designer_id", target_designer_id)
                     .order("last_message_at", desc=True)
                     .execute()
@@ -1717,11 +1725,14 @@ def render_tab_calendar(current_user: dict, user_options: dict):
 
             contact_choices = {"（手動輸入新客戶 / 無 LINE 綁定）": None}
             for c in contact_list:
-                label = f"{c.get('name') or '未命名客戶'} ({c['line_user_id'][:8]}...)"
-                contact_choices[label] = {"line_user_id": c["line_user_id"], "name": c.get("name") or "客戶"}
+                c_name = c.get("name") or "未命名客戶"
+                owner_id = str(c.get("assigned_designer_id") or "")
+                owner_tag = f"負責:{id_to_designer_name[owner_id]}" if owner_id in id_to_designer_name else "公海未指派"
+                label = f"{c_name} [{owner_tag}] ({c['line_user_id'][:8]}...)"
+                contact_choices[label] = {"line_user_id": c["line_user_id"], "name": c_name}
 
             selected_contact_label = st.selectbox(
-                f"選擇專屬 LINE 客戶（共 {len(contact_list)} 位）",
+                f"選擇 LINE 客戶（共 {len(contact_list)} 位，選取即啟用前一天提醒）",
                 options=list(contact_choices.keys()),
             )
             picked_contact = contact_choices[selected_contact_label]
