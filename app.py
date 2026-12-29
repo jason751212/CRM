@@ -1493,15 +1493,19 @@ def render_admin_dashboard():
 # 🤖 10.5 自動化旅程管理介面 (Admin / Developer 限定)
 # ==========================================
 def render_tab_automation():
-    st.subheader("🤖 客戶自動化旅程")
-    st.caption("設定自動化跟進劇本，系統將定時掃描符合條件的客戶並推播關懷訊息（每位客戶同一劇本僅觸發一次，避免重複打擾）。")
+    st.subheader("🤖 客戶自動化旅程與預約提醒")
+    st.caption("設定自動化跟進劇本與明日預約提醒，系統將定時掃描並推播訊息。")
 
     if st.button("⚡ 立即執行一次排程掃描（Demo 測試用）", type="secondary"):
         try:
-            url = "https://onrender.com"
+            # 讀取環境變數或 Secrets 中的後端網址與 CRON_SECRET
+            backend_base = os.getenv("BACKEND_URL", st.secrets.get("BACKEND_URL", "https://onrender.com")).rstrip("/")
+            cron_key = os.getenv("CRON_SECRET", st.secrets.get("CRON_SECRET", ""))
+            url = f"{backend_base}/cron/run-journeys?key={urllib.parse.quote(cron_key)}"
+
             req = urllib.request.urlopen(url, timeout=15)
             result = json.loads(req.read().decode("utf-8"))
-            st.success(f"✅ 掃描完成！本次共觸發發送 **{result.get('triggered_count', 0)}** 筆跟進訊息。")
+            st.success(f"✅ 掃描完成！本次共觸發發送 **{result.get('triggered_count', 0)}** 筆訊息。")
         except Exception as e:
             st.error(f"觸發掃描失敗：{e}")
 
@@ -1520,17 +1524,18 @@ def render_tab_automation():
 
     for r in rules:
         rid = r["id"]
+        is_appt_rule = (r.get("trigger_type") == "appointment_reminder") or (r.get("target_status") == "APPOINTMENT_REMINDER")
+
         with st.container(border=True):
             c1, c2, c3 = st.columns([2.5, 1, 1])
             with c1:
-            with c1:
                 st.markdown(f"##### 📜 {r['rule_name']}")
-                if r["target_status"] == "APPOINTMENT_REMINDER":
+                if is_appt_rule:
                     st.caption(f"🎯 觸發條件：`明日預約行程（前一天自動推播）` ｜ 📤 累計已提醒：**{sent_counts.get(rid, 0)}** 人")
                 else:
                     st.caption(f"🎯 目標狀態：`{r['target_status']}` ｜ 📤 累計已發送：**{sent_counts.get(rid, 0)}** 人")
             with c2:
-                if r["target_status"] == "APPOINTMENT_REMINDER":
+                if is_appt_rule:
                     st.text_input("觸發時機", value="預約前 1 天", disabled=True, key=f"auto_hr_{rid}")
                     new_hours = int(r["delay_hours"])
                 else:
@@ -1544,10 +1549,11 @@ def render_tab_automation():
             with c3:
                 new_active = st.toggle("啟用劇本", value=bool(r["is_active"]), key=f"auto_act_{rid}")
 
+            helper_hint = "（可用 {name}、{time}、{item}、{designer}、{location} 自動帶入預約資訊）" if is_appt_rule else "（可用 {name} 代表客戶名稱）"
             new_msg = st.text_area(
-                "推播話術模板（可用 {name} 代表客戶名稱）",
+                f"推播話術模板 {helper_hint}",
                 value=r["message_template"],
-                height=80,
+                height=100 if is_appt_rule else 80,
                 key=f"auto_msg_{rid}"
             )
 
@@ -1559,6 +1565,7 @@ def render_tab_automation():
                 }).eq("id", rid).execute()
                 st.toast(f"已更新劇本：{r['rule_name']}", icon="✅")
                 st.rerun()
+
 #預約系統
 def _is_valid_uuid(val: str) -> bool:
     return bool(re.match(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", str(val or "")))
