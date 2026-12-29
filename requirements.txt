@@ -4,3 +4,4 @@ fastapi
 uvicorn
 line-bot-sdk
 supabase
+qrcode[pil]
