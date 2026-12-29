@@ -436,7 +436,6 @@ def _make_qr_bytes(url: str) -> bytes:
 
 def render_tab_qr_test():
     st.subheader("🔗 QR code測試分流（多渠道導流牆）")
-    st.caption("請不同測試人員分別掃描下方 4 組 QR Code 並送出預帶訊息，系統將自動寫入對應進件來源與標籤。")
 
     presets = [
         {
