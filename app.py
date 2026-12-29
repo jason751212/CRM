@@ -1650,7 +1650,7 @@ def render_tab_calendar(current_user: dict, user_options: dict):
     - designer: 僅能查看與建立個人預約行程，客戶下拉選單僅顯示「指派給該設計師」的客戶
     - admin / developer: 可查看全公司行程總覽，代為排程時客戶清單會隨所選設計師動態過濾
     """
-    st.subheader("📅 設計師預約行事曆與排程提醒")
+    st.subheader("📅 預約行事曆與排程提醒")
     tw_tz = timezone(timedelta(hours=8))
     role = current_user.get("role", "designer")
     my_id = str(current_user.get("id") or "")
